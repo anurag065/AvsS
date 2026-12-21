@@ -39,3 +39,33 @@ export async function extractText(data: Uint8Array): Promise<PdfText> {
     await doc.cleanup();
   }
 }
+
+// Page text with the running page header and footer removed, joined across pages.
+// Coaching PDFs print the same institute header and a "Page N of M" line on every page; when an
+// explanation runs across a page break those lines land between two of its sentences, so matching
+// the transcription against `fullText` fails even though the transcription is exact. A line is
+// treated as boilerplate when it sits at the top or bottom of a page and the same line opens or
+// closes at least half of the pages (or it is a "Page N of M" line).
+export function bodyText(pdf: PdfText, edge = 8): string {
+  const pages = pdf.pages.map((pg) => pg.text.split("\n").map((l) => l.trim()));
+  if (pages.length < 3) return pdf.fullText;
+  const top = new Map<string, number>();
+  const bottom = new Map<string, number>();
+  for (const lines of pages) {
+    for (const l of new Set(lines.slice(0, edge))) if (l) top.set(l, (top.get(l) ?? 0) + 1);
+    for (const l of new Set(lines.slice(-edge))) if (l) bottom.set(l, (bottom.get(l) ?? 0) + 1);
+  }
+  const need = Math.ceil(pages.length / 2);
+  const pageNo = /^page\s+\d+\s+of\s+\d+$/i;
+  const isTop = (l: string) => !l || pageNo.test(l) || (top.get(l) ?? 0) >= need;
+  const isBottom = (l: string) => !l || pageNo.test(l) || (bottom.get(l) ?? 0) >= need;
+  return pages
+    .map((lines) => {
+      let a = 0;
+      let b = lines.length;
+      while (a < b && a < edge && isTop(lines[a])) a++;
+      while (b > a && lines.length - b < edge && isBottom(lines[b - 1])) b--;
+      return lines.slice(a, b).join("\n");
+    })
+    .join("\n");
+}

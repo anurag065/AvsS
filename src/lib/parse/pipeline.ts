@@ -17,7 +17,7 @@ import {
 } from "@/lib/pdf/analyze";
 import { extractImages } from "@/lib/pdf/images";
 import { slicePdf } from "@/lib/pdf/slice";
-import { extractText } from "@/lib/pdf/text";
+import { bodyText, extractText } from "@/lib/pdf/text";
 import { transcribeBatch } from "./claude";
 import type { ParsedQuestion } from "./schema";
 import { normalizeForMatch, verifyNumbering, verifyQuestion } from "./verify";
@@ -246,8 +246,8 @@ export async function verifyTest(supabase: SupabaseClient, testId: string): Prom
   ]);
   const [qp, sol] = await Promise.all([extractText(qpBytes), extractText(solBytes)]);
   const ctx = {
-    solNorm: normalizeForMatch(sol.fullText),
-    qpNorm: normalizeForMatch(qp.fullText),
+    solNorm: normalizeForMatch(bodyText(sol)),
+    qpNorm: normalizeForMatch(bodyText(qp)),
     answerKey: answerKeyFromText(sol.fullText),
     hasExplanations: /Exp(?:lanation)?\s*[).:]/.test(sol.fullText),
   };
