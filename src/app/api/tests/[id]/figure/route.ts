@@ -14,5 +14,15 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (!test || !path.startsWith(`tests/${test.coaching_id}/${test.code}/figures/`)) {
     return NextResponse.json({ error: "Unknown figure" }, { status: 404 });
   }
+  // Figures are cut from the solutions PDF, so they stay hidden while the user has an open attempt (rule 7).
+  const { data: open } = await supabase
+    .from("attempts")
+    .select("id")
+    .eq("test_id", id)
+    .eq("user_id", user.id)
+    .eq("status", "in_progress")
+    .limit(1)
+    .maybeSingle();
+  if (open) return NextResponse.json({ error: "Figures are hidden while your attempt is open" }, { status: 403 });
   return NextResponse.redirect(await signedUrl(supabase, path, 3600));
 }

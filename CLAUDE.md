@@ -23,7 +23,13 @@ magic-link auth, private storage); Anthropic API (`claude-sonnet-5-6`) from serv
 - `src/proxy.ts` — auth gate (session refresh, redirect to /login, allow-list eject).
 - `src/lib/supabase/{server,client,admin}.ts` — session client, browser client, service-role client.
 - `src/lib/auth/` — allow-list parsing (`email:Name,...`) and `requireUser()`.
-- `src/app/(app)/` — signed-in pages (Home, and later New test, Test, Result, Review).
+- `src/app/(app)/` — signed-in pages with the app header (Home, New test, Start, Result, correction page).
+- `src/app/(test)/attempts/[id]/` — the test screen, no app header: `TestRunner` (client) autosaves through
+  server actions; the page auto-submits an expired timer. Result lives at `(app)/attempts/[id]/result`.
+- `src/lib/db/attempt.ts` loads an attempt under RLS from `questions_safe`; `src/lib/attempts/submit.ts`
+  scores it with the service role. Figures are cut from the solutions PDF, so `/api/tests/[id]/figure`
+  refuses while the caller has an open attempt.
+- `questions_safe` must stay `security_invoker = off` (migration 03): Supabase forces it on for new views.
 - `samples/` — Forum IAS test 421101 PDFs used for the Phase 2 acceptance test (git-ignored).
 
 ## Conventions
