@@ -39,4 +39,5 @@ export type AttemptRow = {
   wrong_count: number | null;
   skipped_count: number | null;
   score: number | null;
+  question_ids: string[] | null; // wrong-only reattempts: the fixed subset of questions
 };

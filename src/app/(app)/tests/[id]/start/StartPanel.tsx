@@ -9,6 +9,7 @@ type Props = {
   marksCorrect: number;
   marksWrong: number;
   totalQuestions: number | null;
+  wrongOnly?: { count: number; attemptNo: number } | null;
   disabled?: boolean;
 };
 

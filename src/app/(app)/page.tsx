@@ -190,7 +190,12 @@ function AttemptedList({ tests }: { tests: LibraryTest[] }) {
           <dl className="grid grid-cols-3 gap-x-5 gap-y-2 sm:grid-cols-5 md:col-start-2 md:row-start-2">
             {stat("Latest", fmtScore(t.latest!.score), "text-primary")}
             {stat("Best", t.best === null ? "–" : fmtScore(t.best))}
-            {stat("Attempts", String(t.attemptsCount))}
+            <div className="flex flex-col">
+              <span className="text-xs font-semibold text-muted">Attempts</span>
+              <Link href={`/tests/${t.id}/attempts`} className="font-display text-[17px] font-bold">
+                {t.attemptsCount}
+              </Link>
+            </div>
             {stat("Wrong", String(t.latest!.wrong), "text-wrong")}
             {stat("Last", fmtDate(t.lastAttemptedAt))}
           </dl>

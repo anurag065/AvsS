@@ -43,7 +43,18 @@ export async function loadAttempt(attemptId: string): Promise<AttemptData | null
 
   const [testRes, questionsRes, responsesRes] = await Promise.all([
     supabase.from("tests").select("id, code, title, subject, total_questions").eq("id", attempt.test_id).single(),
-    supabase.from("questions_safe").select("id, number, body, options, verified, question_image").eq("test_id", attempt.test_id).order("number"),
+    supabase
+      .from("questions_safe")
+      .select("id, number, body, options, verified, question_image")
+      .eq("test_id", attempt.test_id)
+      .order("number")
+      .then((res) => {
+        // A wrong-only reattempt is limited to the questions fixed when it started.
+        const ids = (attempt as { question_ids: string[] | null }).question_ids;
+        if (!ids?.length || !res.data) return res;
+        const keep = new Set(ids);
+        return { ...res, data: res.data.filter((q) => keep.has(q.id as string)) };
+      }),
     supabase
       .from("responses")
       .select("question_id, selected_option, confidence, marked_for_review, time_spent_seconds")

@@ -2,13 +2,20 @@
 
 import { useState } from "react";
 
-export type SettingsValue = { timerMinutes: number | null; marksCorrect: number; marksWrong: number; askConfidence: boolean };
+export type SettingsValue = {
+  timerMinutes: number | null;
+  marksCorrect: number;
+  marksWrong: number;
+  askConfidence: boolean;
+  mode: "full" | "wrong_only";
+};
 
 type Props = {
   defaultMinutes: number | null;
   marksCorrect: number;
   marksWrong: number;
   totalQuestions: number | null;
+  wrongOnly?: { count: number; attemptNo: number } | null; // offered when a finished attempt has wrong answers
   disabled?: boolean;
   submitLabel?: string;
   onStart: (value: SettingsValue) => void | Promise<void>;
@@ -16,7 +23,8 @@ type Props = {
 
 const STANDARD = [30, 45, 60, 90];
 
-export function TestSettings({ defaultMinutes, marksCorrect, marksWrong, totalQuestions, disabled, submitLabel, onStart }: Props) {
+export function TestSettings({ defaultMinutes, marksCorrect, marksWrong, totalQuestions, wrongOnly, disabled, submitLabel, onStart }: Props) {
+  const [mode, setMode] = useState<"full" | "wrong_only">("full");
   const choices: (number | null)[] = [...STANDARD];
   if (defaultMinutes && !STANDARD.includes(defaultMinutes)) choices.push(defaultMinutes);
   choices.sort((a, b) => (a ?? 0) - (b ?? 0));
@@ -31,13 +39,14 @@ export function TestSettings({ defaultMinutes, marksCorrect, marksWrong, totalQu
   const c = Number(correct);
   const w = Math.abs(Number(wrong));
   const valid = Number.isFinite(c) && Number.isFinite(w) && c > 0;
-  const max = totalQuestions ? totalQuestions * c : null;
+  const count = mode === "wrong_only" && wrongOnly ? wrongOnly.count : totalQuestions;
+  const max = count ? count * c : null;
 
   async function start() {
     if (!valid || busy) return;
     setBusy(true);
     try {
-      await onStart({ timerMinutes: timer, marksCorrect: c, marksWrong: w, askConfidence: confidence });
+      await onStart({ timerMinutes: timer, marksCorrect: c, marksWrong: w, askConfidence: confidence, mode });
     } finally {
       setBusy(false);
     }
@@ -48,6 +57,39 @@ export function TestSettings({ defaultMinutes, marksCorrect, marksWrong, totalQu
 
   return (
     <div className="flex flex-col gap-5.5">
+      {wrongOnly && wrongOnly.count > 0 ? (
+        <div className="flex flex-col gap-2.5">
+          <div className="text-sm font-semibold">Questions</div>
+          <div role="radiogroup" aria-label="Questions to attempt" className="flex flex-col gap-2">
+            {(
+              [
+                { key: "full", label: `Full paper${totalQuestions ? ` · ${totalQuestions} questions` : ""}` },
+                { key: "wrong_only", label: `Only the ${wrongOnly.count} I got wrong in attempt ${wrongOnly.attemptNo}` },
+              ] as const
+            ).map((o) => {
+              const sel = mode === o.key;
+              return (
+                <button
+                  key={o.key}
+                  type="button"
+                  role="radio"
+                  aria-checked={sel}
+                  onClick={() => setMode(o.key)}
+                  className={`flex min-h-11 items-center rounded-lg border-2 px-4 text-left text-[15px] font-semibold ${
+                    sel ? "border-primary bg-primary-soft" : "border-line bg-white"
+                  }`}
+                >
+                  {o.label}
+                </button>
+              );
+            })}
+          </div>
+          {mode === "wrong_only" ? (
+            <div className="text-[13px] text-muted">Scored on its own; it does not change your latest or best score for the paper.</div>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="flex flex-col gap-2.5">
         <div className="text-sm font-semibold">Timer</div>
         <div className="flex flex-wrap gap-2">

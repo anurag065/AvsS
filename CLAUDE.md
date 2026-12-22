@@ -39,6 +39,12 @@ magic-link auth, private storage); Anthropic API (`claude-sonnet-5-6`) from serv
   scores it with the service role. `/api/tests/[id]/image` serves crops; solution crops are refused
   while the caller has an open attempt. `/tests/[id]/review` shows the solution images.
 - `pnpm parse-probe` runs the parser on `samples/` without a database and writes crops to a folder.
+- Phase 4 pages, all over the user's own data: `/review` (Mistakes: wrong in the latest full attempt per
+  paper, with private notes and a revised flag in `question_notes`), `/tests/[id]/attempts` (history and
+  question grid), `/analytics`. Loaders live in `src/lib/db/{mistakes,history,analytics,notes}.ts`; charts
+  are inline SVG in `src/components/charts.tsx`. A wrong-only reattempt stores its subset in
+  `attempts.question_ids` (migration 06) and is excluded from latest/best/average figures.
+- Enabled coachings are a config map in `src/lib/coachings.ts`; the upload routes enforce it.
 - `questions_safe` must stay `security_invoker = off` (migration 03): Supabase forces it on for new views.
 - `samples/` — Forum IAS test 421101 PDFs used for the Phase 2 acceptance test (git-ignored).
 

@@ -56,8 +56,10 @@ export default async function ResultPage({ params }: { params: Promise<{ id: str
     .select("id, number, topic, correct_option, verified")
     .eq("test_id", attempt.test_id)
     .order("number");
-  const questions = (questionRows ?? []) as QuestionRow[];
+  const subset = (attempt as unknown as { question_ids: string[] | null }).question_ids;
+  const questions = ((questionRows ?? []) as QuestionRow[]).filter((q) => !subset?.length || subset.includes(q.id));
   const responses = new Map(((responseRows ?? []) as ResponseRow[]).map((r) => [r.question_id, r]));
+  const wrongOnly = attempt.mode === "wrong_only";
 
   const marksCorrect = Number(attempt.marks_correct);
   const marksWrong = Number(attempt.marks_wrong);
@@ -109,6 +111,7 @@ export default async function ResultPage({ params }: { params: Promise<{ id: str
         <div>
           <div className="text-sm font-semibold text-muted">
             {test.code} · attempt {attempt.attempt_no}
+            {wrongOnly ? " · wrong answers only" : ""}
             {attempt.submitted_at ? ` · ${new Date(attempt.submitted_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` : ""}
           </div>
           <h1 className="font-display text-[34px] font-bold leading-[1.15]">{test.title ?? `Test ${test.code}`}</h1>
@@ -119,8 +122,11 @@ export default async function ResultPage({ params }: { params: Promise<{ id: str
           </p>
         </div>
         <div className="flex flex-wrap gap-2.5">
-          <Link href="/" className="flex min-h-11 items-center rounded-lg border border-muted-2 bg-white px-4 text-[15px] font-semibold text-ink hover:text-ink">
-            Back to library
+          <Link href={`/tests/${test.id}/attempts`} className="flex min-h-11 items-center rounded-lg border border-muted-2 bg-white px-4 text-[15px] font-semibold text-ink hover:text-ink">
+            All attempts
+          </Link>
+          <Link href={`/tests/${test.id}/review`} className="flex min-h-11 items-center rounded-lg border border-muted-2 bg-white px-4 text-[15px] font-semibold text-ink hover:text-ink">
+            Review answers
           </Link>
           <Link href={`/tests/${test.id}/start`} className="flex min-h-11 items-center rounded-lg bg-primary px-5 text-[15px] font-bold text-white hover:bg-primary-deep hover:text-white">
             Reattempt

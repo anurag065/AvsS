@@ -17,7 +17,8 @@ type VerifySummary = {
   verified: number;
   failed: { number: number; errors: string[] }[];
   numbering: string[];
-  figures: number;
+  solutionImages: number;
+  questionImages: number;
 };
 
 async function post<T>(url: string, body?: unknown): Promise<T> {
@@ -321,8 +322,8 @@ function VerifyBox({ test, verify }: { test: PublicTest; verify: VerifySummary }
   if (verify.status === "ready") {
     return (
       <div className="rounded-lg bg-correct-soft p-4 text-sm">
-        <span className="font-semibold text-correct">All {verify.total} questions verified against the PDF text.</span>{" "}
-        {verify.figures ? `${verify.figures} figure${verify.figures === 1 ? "" : "s"} cut from the solutions pages.` : null}
+        <span className="font-semibold text-correct">All {verify.total} questions passed the checks.</span>{" "}
+        {verify.solutionImages ? `${verify.solutionImages} solution image${verify.solutionImages === 1 ? "" : "s"} cut from the answer PDF.` : null}
       </div>
     );
   }

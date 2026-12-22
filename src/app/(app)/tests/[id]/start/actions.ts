@@ -14,6 +14,8 @@ export type StartInput = {
 };
 
 // Creates a new attempt (attempt_no + 1) and opens it. Old attempts are never changed.
+// A wrong-only attempt is limited to the questions answered wrongly in the user's latest finished
+// full attempt; that subset is stored on the attempt so it never shifts afterwards.
 export async function startAttempt(input: StartInput) {
   const user = await requireUser();
   const supabase = createAdminClient();
@@ -40,6 +42,25 @@ export async function startAttempt(input: StartInput) {
     .limit(1)
     .maybeSingle();
 
+  const mode = input.mode === "wrong_only" ? "wrong_only" : "full";
+  let questionIds: string[] | null = null;
+  if (mode === "wrong_only") {
+    const { data: latestFull } = await supabase
+      .from("attempts")
+      .select("id")
+      .eq("test_id", input.testId)
+      .eq("user_id", user.id)
+      .eq("status", "submitted")
+      .eq("mode", "full")
+      .order("attempt_no", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (!latestFull) throw new Error("Finish the full paper once before reattempting only the wrong answers");
+    const { data: wrong } = await supabase.from("responses").select("question_id").eq("attempt_id", latestFull.id).eq("is_correct", false);
+    questionIds = (wrong ?? []).map((r) => r.question_id as string);
+    if (questionIds.length === 0) throw new Error("No wrong answers in your latest attempt");
+  }
+
   const marksCorrect = Number(input.marksCorrect);
   const marksWrong = Math.abs(Number(input.marksWrong));
   if (!Number.isFinite(marksCorrect) || !Number.isFinite(marksWrong) || marksCorrect <= 0) {
@@ -53,7 +74,8 @@ export async function startAttempt(input: StartInput) {
       test_id: input.testId,
       user_id: user.id,
       attempt_no: (last?.attempt_no ?? 0) + 1,
-      mode: input.mode ?? "full",
+      mode,
+      question_ids: questionIds,
       timer_minutes: timer,
       marks_correct: marksCorrect,
       marks_wrong: marksWrong,

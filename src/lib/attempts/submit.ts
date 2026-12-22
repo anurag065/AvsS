@@ -17,7 +17,11 @@ export async function submitAttempt(attemptId: string, userId: string): Promise<
   ]);
   const byQuestion = new Map((responses ?? []).map((r) => [r.question_id as string, r]));
 
-  const rows = (questions ?? []).map((q) => {
+  // A wrong-only reattempt is scored over its own subset; everything else is out of scope.
+  const subset = (attempt.question_ids as string[] | null) ?? null;
+  const inScope = subset?.length ? (questions ?? []).filter((q) => subset.includes(q.id as string)) : (questions ?? []);
+
+  const rows = inScope.map((q) => {
     const r = byQuestion.get(q.id);
     const selected = (r?.selected_option as string | null) ?? null;
     return {

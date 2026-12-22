@@ -8,7 +8,7 @@ import { StartPanel } from "./StartPanel";
 export const metadata: Metadata = { title: "Set up test" };
 
 export default async function StartTestPage({ params }: { params: Promise<{ id: string }> }) {
-  await requireUser();
+  const user = await requireUser();
   const { id } = await params;
   const supabase = await createClient();
   const { data: test } = await supabase
@@ -25,6 +25,23 @@ export default async function StartTestPage({ params }: { params: Promise<{ id: 
     .eq("verified", false)
     .order("number");
   const coaching = (test.coachings as unknown as { name: string } | null)?.name ?? "";
+
+  // Offer a wrong-only reattempt when the user's latest finished full attempt has wrong answers (own data only).
+  const { data: latestFull } = await supabase
+    .from("attempts")
+    .select("id, attempt_no")
+    .eq("test_id", id)
+    .eq("user_id", user.id)
+    .eq("status", "submitted")
+    .eq("mode", "full")
+    .order("attempt_no", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  let wrongOnly: { count: number; attemptNo: number } | null = null;
+  if (latestFull) {
+    const { count } = await supabase.from("responses").select("id", { count: "exact", head: true }).eq("attempt_id", latestFull.id).eq("is_correct", false);
+    if (count) wrongOnly = { count, attemptNo: latestFull.attempt_no };
+  }
 
   return (
     <main className="mx-auto flex max-w-[1160px] flex-wrap gap-7 px-6 pb-14 pt-9">
@@ -69,6 +86,7 @@ export default async function StartTestPage({ params }: { params: Promise<{ id: 
           marksCorrect={Number(test.marks_correct)}
           marksWrong={Number(test.marks_wrong)}
           totalQuestions={test.total_questions}
+          wrongOnly={wrongOnly}
           disabled={test.status === "parsing" || test.status === "failed"}
         />
       </aside>
