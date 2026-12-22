@@ -1,5 +1,6 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
+import { remainingSeconds } from "./attempt";
 import type { Coaching, TestStatus } from "./types";
 
 export type LibraryTest = {
@@ -10,11 +11,16 @@ export type LibraryTest = {
   totalQuestions: number | null;
   status: TestStatus;
   coachingId: string;
+  coachingName: string;
+  createdAt: string;
   addedBy: string | null;
   addedByMe: boolean;
-  // The signed-in user's own data only.
-  latest: { attemptId: string; attemptNo: number; score: number; wrong: number } | null;
-  inProgress: { attemptId: string; attemptNo: number } | null;
+  // The signed-in user's own data only (rule 5).
+  latest: { attemptId: string; attemptNo: number; score: number; wrong: number; submittedAt: string | null } | null;
+  best: number | null;
+  attemptsCount: number; // submitted full attempts
+  lastAttemptedAt: string | null;
+  inProgress: { attemptId: string; attemptNo: number; remainingSeconds: number | null } | null;
 };
 
 export type HomeData = {
@@ -45,6 +51,8 @@ type AttemptQueryRow = {
   score: number | string | null;
   wrong_count: number | null;
   submitted_at: string | null;
+  timer_minutes: number | null;
+  started_at: string;
 };
 
 export async function loadHome(userId: string): Promise<HomeData> {
@@ -60,7 +68,7 @@ export async function loadHome(userId: string): Promise<HomeData> {
       .order("created_at", { ascending: false }),
     supabase
       .from("attempts")
-      .select("id, test_id, attempt_no, mode, status, score, wrong_count, submitted_at")
+      .select("id, test_id, attempt_no, mode, status, score, wrong_count, submitted_at, timer_minutes, started_at")
       .eq("user_id", userId)
       .order("attempt_no", { ascending: false }),
   ]);
@@ -68,15 +76,23 @@ export async function loadHome(userId: string): Promise<HomeData> {
   const coachings = (coachingsRes.data ?? []) as Coaching[];
   const tests = (testsRes.data ?? []) as unknown as TestQueryRow[];
   const attempts = (attemptsRes.data ?? []) as AttemptQueryRow[];
+  const coachingName = new Map(coachings.map((c) => [c.id, c.name]));
 
-  // Latest submitted full attempt and any in-progress attempt, per test.
+  // Per test: latest and best submitted full attempt, how many, and any open attempt.
   const latestByTest = new Map<string, AttemptQueryRow>();
+  const bestByTest = new Map<string, number>();
+  const countByTest = new Map<string, number>();
+  const lastByTest = new Map<string, string>();
   const inProgressByTest = new Map<string, AttemptQueryRow>();
   for (const a of attempts) {
     if (a.status === "in_progress" && !inProgressByTest.has(a.test_id)) inProgressByTest.set(a.test_id, a);
-    if (a.status === "submitted" && a.mode === "full" && !latestByTest.has(a.test_id)) {
-      latestByTest.set(a.test_id, a);
-    }
+    if (a.status !== "submitted") continue;
+    if (a.submitted_at && (lastByTest.get(a.test_id) ?? "") < a.submitted_at) lastByTest.set(a.test_id, a.submitted_at);
+    if (a.mode !== "full") continue;
+    if (!latestByTest.has(a.test_id)) latestByTest.set(a.test_id, a);
+    const score = Number(a.score ?? 0);
+    bestByTest.set(a.test_id, Math.max(bestByTest.get(a.test_id) ?? -Infinity, score));
+    countByTest.set(a.test_id, (countByTest.get(a.test_id) ?? 0) + 1);
   }
 
   // Mistakes still to revise: wrong answers in those latest attempts, minus questions marked revised.
@@ -115,6 +131,8 @@ export async function loadHome(userId: string): Promise<HomeData> {
         totalQuestions: t.total_questions,
         status: t.status,
         coachingId: t.coaching_id,
+        coachingName: coachingName.get(t.coaching_id) ?? "",
+        createdAt: t.created_at,
         addedBy: t.profiles?.display_name ?? null,
         addedByMe: t.created_by === userId,
         latest: latest
@@ -123,9 +141,15 @@ export async function loadHome(userId: string): Promise<HomeData> {
               attemptNo: latest.attempt_no,
               score: Number(latest.score ?? 0),
               wrong: latest.wrong_count ?? 0,
+              submittedAt: latest.submitted_at,
             }
           : null,
-        inProgress: open ? { attemptId: open.id, attemptNo: open.attempt_no } : null,
+        best: bestByTest.has(t.id) ? bestByTest.get(t.id)! : null,
+        attemptsCount: countByTest.get(t.id) ?? 0,
+        lastAttemptedAt: lastByTest.get(t.id) ?? null,
+        inProgress: open
+          ? { attemptId: open.id, attemptNo: open.attempt_no, remainingSeconds: remainingSeconds(open) }
+          : null,
       };
     }),
     progress: { averageScore, testsAttempted: latestByTest.size, mistakesToRevise },

@@ -26,6 +26,16 @@ type QuestionRow = {
 
 const LETTERS: OptionKey[] = ["a", "b", "c", "d"];
 
+const FILTERS = ["all", "correct", "wrong", "skipped"] as const;
+type Filter = (typeof FILTERS)[number];
+const FILTER_LABEL: Record<Filter, string> = { all: "All", correct: "Correct", wrong: "Wrong", skipped: "Skipped" };
+
+// Outcome of a question in the latest submitted attempt, from the stored pick and the printed answer.
+function outcome(pick: OptionKey | null | undefined, correct: OptionKey | null): Exclude<Filter, "all"> {
+  if (!pick) return "skipped";
+  return correct !== null && pick === correct ? "correct" : "wrong";
+}
+
 function pageLabel(images: StoredImage[]): string {
   const pages = [...new Set(images.map((i) => i.page))].sort((a, b) => a - b);
   if (pages.length === 1) return `page ${pages[0]}`;
@@ -37,11 +47,12 @@ export default async function ReviewPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ q?: string; show?: string }>;
 }) {
   const user = await requireUser();
   const { id } = await params;
-  const { q: only } = await searchParams;
+  const { q: only, show: showRaw } = await searchParams;
+  const show: Filter = FILTERS.includes(showRaw as Filter) ? (showRaw as Filter) : "all";
 
   const supabase = await createClient();
   const { data: test } = await supabase.from("tests").select("id, code, title, subject, status, coachings(name)").eq("id", id).maybeSingle();
@@ -73,7 +84,10 @@ export default async function ReviewPage({
     .order("number");
   if (only && /^\d+$/.test(only)) query = query.eq("number", Number(only));
   const { data: rows } = await query;
-  const questions = (rows ?? []) as QuestionRow[];
+  const all = (rows ?? []) as QuestionRow[];
+  const counts: Record<Filter, number> = { all: all.length, correct: 0, wrong: 0, skipped: 0 };
+  if (latest) for (const q of all) counts[outcome(picks.get(q.id), q.correct_option)]++;
+  const questions = latest && show !== "all" ? all.filter((q) => outcome(picks.get(q.id), q.correct_option) === show) : all;
   const coaching = (test.coachings as unknown as { name: string } | null)?.name ?? "";
   const img = (i: StoredImage) => `/api/tests/${id}/image?path=${encodeURIComponent(i.path)}`;
 
@@ -90,10 +104,39 @@ export default async function ReviewPage({
         </p>
       </div>
 
+      {latest ? (
+        <nav aria-label="Filter questions" className="flex flex-wrap gap-2">
+          {FILTERS.map((f) => {
+            const active = f === show && !only;
+            return (
+              <Link
+                key={f}
+                href={f === "all" ? `/tests/${id}/review` : `/tests/${id}/review?show=${f}`}
+                aria-current={active ? "page" : undefined}
+                className={`flex min-h-10 items-center gap-2 rounded-lg border-2 px-4 text-[15px] font-semibold ${
+                  active ? "border-primary bg-primary-soft text-primary hover:text-primary" : "border-line bg-white text-ink hover:border-muted-2 hover:text-ink"
+                }`}
+              >
+                {FILTER_LABEL[f]}
+                <span className={`rounded-md px-1.5 text-xs ${f === "correct" ? "bg-correct-soft text-correct" : f === "wrong" ? "bg-wrong-soft text-wrong" : "bg-field text-muted"}`}>
+                  {counts[f]}
+                </span>
+              </Link>
+            );
+          })}
+        </nav>
+      ) : null}
+
       {only ? (
         <Link href={`/tests/${id}/review`} className="self-start text-sm font-semibold">
           ← All questions
         </Link>
+      ) : null}
+
+      {questions.length === 0 ? (
+        <div className="rounded-xl border border-line bg-white p-6 text-sm text-muted">
+          No {show === "all" ? "" : `${FILTER_LABEL[show].toLowerCase()} `}questions in your latest attempt.
+        </div>
       ) : null}
 
       {questions.map((q) => {

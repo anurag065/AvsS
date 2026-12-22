@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/session";
+import { isCoachingEnabled } from "@/lib/coachings";
 import { detectAndRegister } from "@/lib/parse/pipeline";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { publicTest } from "../../tests/shared";
@@ -16,6 +17,7 @@ export async function POST(request: Request) {
   if (!body?.coaching || !body.qpPath || !body.solPath) {
     return NextResponse.json({ error: "coaching, qpPath and solPath are required" }, { status: 400 });
   }
+  if (!isCoachingEnabled(body.coaching)) return NextResponse.json({ error: "This coaching is not open yet" }, { status: 403 });
   const prefix = `uploads/${user.id}/`;
   if (!body.qpPath.startsWith(prefix) || !body.solPath.startsWith(prefix)) {
     return NextResponse.json({ error: "Unknown upload" }, { status: 400 });
