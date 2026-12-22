@@ -1,26 +1,11 @@
-// No-database check of the parsing pipeline on the sample paper: reads the text layer, plans the
-// batches, transcribes ONE batch with Claude, verifies it in code, and reports.
-// Usage: pnpm parse-probe [batchIndex]
-import { readdir, readFile, writeFile } from "node:fs/promises";
+// No-database check of the code parser on the sample paper: reads both text layers, prints what
+// the layout found for a few questions, and writes their crops to a folder for eyeballing.
+// Usage: pnpm parse-probe [outDir] [numbers e.g. 1,10,13,30]
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import {
-  answerKeyFromText,
-  containsQuestionBodies,
-  detectMinutes,
-  detectTestCode,
-  detectTitle,
-  planBatches,
-  questionMarkers,
-  subjectFromText,
-  totalFromMarkers,
-} from "../src/lib/pdf/analyze";
-import { extractImages } from "../src/lib/pdf/images";
-import { slicePdf } from "../src/lib/pdf/slice";
+import { buildDoc, declaredTotal, hasTextLayer, questionLayout, solutionLayout } from "../src/lib/pdf/layout";
+import { PageRenderer } from "../src/lib/pdf/render";
 import { extractText } from "../src/lib/pdf/text";
-import { transcribeBatch } from "../src/lib/parse/claude";
-import { normalizeForMatch, verifyQuestion } from "../src/lib/parse/verify";
-
-process.loadEnvFile(".env");
 
 async function first(dir: string, re: RegExp) {
   const f = (await readdir(dir)).find((name) => re.test(name));
@@ -29,52 +14,62 @@ async function first(dir: string, re: RegExp) {
 }
 
 async function main() {
-const qpFile = await first("samples", /QP_Eng_.*\.pdf$/);
-const solFile = await first("samples", /Sol_Eng.*\.pdf$/);
-const [qpBytes, solBytes] = await Promise.all([readFile(qpFile), readFile(solFile)]);
-const [qp, sol] = await Promise.all([extractText(new Uint8Array(qpBytes)), extractText(new Uint8Array(solBytes))]);
+  const outDir = process.argv[2] ?? "scratch-crops";
+  const wanted = (process.argv[3] ?? "1,10,13,18,30").split(",").map(Number);
+  const [qpBytes, solBytes] = await Promise.all([
+    readFile(await first("samples", /QP_Eng_.*\.pdf$/)),
+    readFile(await first("samples", /Sol_Eng.*\.pdf$/)),
+  ]);
+  const t0 = Date.now();
+  const [qp, sol] = await Promise.all([extractText(new Uint8Array(qpBytes)), extractText(new Uint8Array(solBytes))]);
+  const qpDoc = buildDoc(qp);
+  const solDoc = buildDoc(sol);
+  const qs = questionLayout(qpDoc);
+  const ss = solutionLayout(solDoc);
+  console.log(`text layers: qp=${hasTextLayer(qp)} sol=${hasTextLayer(sol)} | declared total: ${declaredTotal(qp.fullText)}`);
+  console.log(`qp: ${qpDoc.columns} column(s), bounds ${JSON.stringify(qpDoc.colBounds.map((b) => [Math.round(b.x0), Math.round(b.x1)]))}, ${qs.length} questions`);
+  console.log(`sol: ${solDoc.columns} column(s), ${ss.length} questions, answers ${ss.filter((s) => s.answer).length}, topics ${ss.filter((s) => s.topic).length}`);
+  console.log(`layout in ${Date.now() - t0}ms`);
+  const key = ss.map((s) => `${s.number}${s.answer ?? "?"}`).join(" ");
+  console.log("answer key:", key);
+  const topics = new Map<string, number>();
+  for (const s of ss) topics.set(s.topic ?? "null", (topics.get(s.topic ?? "null") ?? 0) + 1);
+  console.log("topics:", [...topics.entries()].map(([t, n]) => `${t}=${n}`).join(", "));
+  const multiQ = qs.filter((q) => q.crops.length > 1).map((q) => q.number);
+  const multiS = ss.filter((s) => s.crops.length > 1).map((s) => s.number);
+  console.log("question crops in 2+ pieces:", multiQ.join(",") || "none", "| solution crops in 2+ pieces:", multiS.join(",") || "none");
+  const bad = qs.filter((q) => !q.body || Object.values(q.options).some((o) => !o)).map((q) => q.number);
+  console.log("questions with empty body/option:", bad.join(",") || "none");
 
-const code = detectTestCode(sol.fullText) ?? detectTestCode(qp.fullText);
-console.log("code:", code, "| qp code:", detectTestCode(qp.fullText));
-console.log("title:", detectTitle(qp.fullText, code!));
-console.log("minutes:", detectMinutes(qp.fullText));
-console.log("subject:", subjectFromText(sol.fullText));
-const solMarkers = questionMarkers(sol);
-const total = totalFromMarkers(solMarkers);
-console.log("total:", total, "| sol has question bodies:", containsQuestionBodies(sol.fullText, total ?? 0));
-const key = answerKeyFromText(sol.fullText);
-console.log("answer key:", [...key.entries()].map(([n, l]) => `${n}${l}`).join(" "));
-const batches = planBatches(solMarkers, total!, sol.numPages);
-console.log("batches:", batches.map((b) => `#${b.index} Q${b.from}-${b.to} p${b.pageFrom}-${b.pageTo}`).join(" | "));
-
-const images = await extractImages(new Uint8Array(solBytes));
-console.log("figures:", images.map((i) => `p${i.page} ${i.width}x${i.height} bbox=${i.bbox.join(",")} png=${(i.png.length / 1024).toFixed(0)}kB`).join(" | "));
-
-const which = Number(process.argv[2] ?? "0");
-const batch = batches[which];
-const slice = await slicePdf(new Uint8Array(solBytes), batch.pageFrom, batch.pageTo);
-console.log(`\nTranscribing batch #${which} (Q${batch.from}-${batch.to}, pages ${batch.pageFrom}-${batch.pageTo}, slice ${(slice.length / 1024).toFixed(0)} kB)...`);
-const numbers = Array.from({ length: batch.to - batch.from + 1 }, (_, i) => batch.from + i);
-const t0 = Date.now();
-const result = await transcribeBatch({ numbers, solutionsPdf: slice, solutionsFirstPage: batch.pageFrom });
-console.log(`done in ${((Date.now() - t0) / 1000).toFixed(0)}s, attempts=${result.attempts}, usage=${JSON.stringify(result.usage)}`);
-
-const ctx = {
-  solNorm: normalizeForMatch(sol.fullText),
-  qpNorm: normalizeForMatch(qp.fullText),
-  answerKey: key,
-  hasExplanations: true,
-};
-let ok = 0;
-for (const q of result.questions) {
-  const v = verifyQuestion(q, ctx);
-  if (v.verified) ok++;
-  console.log(`Q${q.number} ans=${q.correct_option} topic="${q.topic}" verified=${v.verified} ${v.errors.join("; ")}`);
-}
-console.log(`verified ${ok}/${result.questions.length}`);
-const out = path.resolve("scripts/.parse-probe-output.json");
-await writeFile(out, JSON.stringify(result.questions, null, 2));
-console.log("full output written to", out);
+  await mkdir(outDir, { recursive: true });
+  const qr = new PageRenderer(new Uint8Array(qpBytes));
+  const sr = new PageRenderer(new Uint8Array(solBytes));
+  for (const n of wanted) {
+    const q = qs.find((x) => x.number === n);
+    const s = ss.find((x) => x.number === n);
+    console.log(`\n=== Q${n}`);
+    if (q) {
+      console.log("body:", JSON.stringify(q.body));
+      console.log("options:", JSON.stringify(q.options));
+      console.log("qp crops:", JSON.stringify(q.crops.map((c) => ({ p: c.page, x: [Math.round(c.x0), Math.round(c.x1)], y: [Math.round(c.y0), Math.round(c.y1)] }))));
+      for (let i = 0; i < q.crops.length; i++) {
+        const img = await qr.crop(q.crops[i]);
+        await writeFile(path.join(outDir, `q${n}-question-${i + 1}.webp`), img.bytes);
+      }
+    } else console.log("no question entry");
+    if (s) {
+      console.log(`answer: ${s.answer} | subject: ${s.subject} | topic: ${s.topic} | source: ${s.source} | sol page: ${s.ansPage}`);
+      console.log("sol crops:", JSON.stringify(s.crops.map((c) => ({ p: c.page, x: [Math.round(c.x0), Math.round(c.x1)], y: [Math.round(c.y0), Math.round(c.y1)] }))));
+      for (let i = 0; i < s.crops.length; i++) {
+        const img = await sr.crop(s.crops[i]);
+        await writeFile(path.join(outDir, `q${n}-solution-${i + 1}.webp`), img.bytes);
+        console.log(`  solution crop ${i + 1}: ${img.width}x${img.height} ${(img.bytes.length / 1024).toFixed(0)}KB`);
+      }
+    } else console.log("no solution entry");
+  }
+  await qr.close();
+  await sr.close();
+  console.log(`\ndone in ${Date.now() - t0}ms -> ${outDir}`);
 }
 
 main().catch((err) => {

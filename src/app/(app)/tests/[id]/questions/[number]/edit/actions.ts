@@ -42,7 +42,6 @@ export async function saveCorrection(formData: FormData) {
       body,
       options,
       correct_option: correct,
-      explanation: text(formData, "explanation"),
       subject: text(formData, "subject"),
       topic: text(formData, "topic"),
       source: text(formData, "source"),

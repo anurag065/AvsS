@@ -1,7 +1,8 @@
 // Text layer extraction with pdfjs (pure JS, no native deps). Coordinates use a top-left origin.
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 
-export type TextItem = { str: string; x: number; y: number; hasEOL: boolean };
+// x,y: baseline start of the run; w,h: advance width and font height, all in PDF points.
+export type TextItem = { str: string; x: number; y: number; w: number; h: number; hasEOL: boolean };
 export type PdfPage = { number: number; width: number; height: number; text: string; items: TextItem[] };
 export type PdfText = { numPages: number; pages: PdfPage[]; fullText: string };
 
@@ -27,7 +28,14 @@ export async function extractText(data: Uint8Array): Promise<PdfText> {
       let text = "";
       for (const it of content.items) {
         if (!("str" in it)) continue;
-        items.push({ str: it.str, x: it.transform[4], y: height - it.transform[5], hasEOL: it.hasEOL });
+        items.push({
+          str: it.str,
+          x: it.transform[4],
+          y: height - it.transform[5],
+          w: it.width,
+          h: it.height || Math.abs(it.transform[3]) || 10,
+          hasEOL: it.hasEOL,
+        });
         text += it.str;
         text += it.hasEOL ? "\n" : " ";
       }

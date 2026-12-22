@@ -6,9 +6,14 @@ magic-link auth, private storage); Anthropic API (`claude-sonnet-5-6`) from serv
 
 ## Hard rules
 
-1. Everything shown to the user comes from the PDFs. Claude transcribes; it never writes, summarises,
-   corrects or fills gaps. A field missing in the PDF stays null.
-2. Claude is called only when a new paper is parsed. Never during a test, scoring or review.
+1. Everything shown to the user comes from the PDFs. Code reads question text, options, the answer
+   letter and tags from the PDF text layer; solutions are shown as image crops of the answer PDF.
+   Claude never writes question, option, answer or explanation text. A field missing in the PDF
+   stays null.
+2. Claude is off by default. With `PARSER_FALLBACK=claude` it may be asked, only while a new paper
+   is parsed and only when a text layer is missing or the code finds too few questions, for page
+   numbers and positions. Never text, never during a test, scoring or review. Every call is logged
+   with its cost in `tests.parse_progress.fallback`.
 3. Scoring and analytics are plain code.
 4. English only. From a bilingual PDF take only the English text.
 5. No comparison between the two users. Attempts, responses and notes are private to their owner.
@@ -26,9 +31,14 @@ magic-link auth, private storage); Anthropic API (`claude-sonnet-5-6`) from serv
 - `src/app/(app)/` — signed-in pages with the app header (Home, New test, Start, Result, correction page).
 - `src/app/(test)/attempts/[id]/` — the test screen, no app header: `TestRunner` (client) autosaves through
   server actions; the page auto-submits an expired timer. Result lives at `(app)/attempts/[id]/result`.
+- `src/lib/pdf/layout.ts` — code parser: lines, columns, header/footer bands, question and solution
+  entries with crop rectangles. `src/lib/pdf/render.ts` renders pages (pdfjs + @napi-rs/canvas) and
+  cuts WebP crops. `src/lib/parse/pipeline.ts` stores them under `tests/<coaching>/<code>/{questions,solutions}/`
+  in `questions.question_image` / `questions.solution_images`. `explanation` and `figures` are unused.
 - `src/lib/db/attempt.ts` loads an attempt under RLS from `questions_safe`; `src/lib/attempts/submit.ts`
-  scores it with the service role. Figures are cut from the solutions PDF, so `/api/tests/[id]/figure`
-  refuses while the caller has an open attempt.
+  scores it with the service role. `/api/tests/[id]/image` serves crops; solution crops are refused
+  while the caller has an open attempt. `/tests/[id]/review` shows the solution images.
+- `pnpm parse-probe` runs the parser on `samples/` without a database and writes crops to a folder.
 - `questions_safe` must stay `security_invoker = off` (migration 03): Supabase forces it on for new views.
 - `samples/` — Forum IAS test 421101 PDFs used for the Phase 2 acceptance test (git-ignored).
 

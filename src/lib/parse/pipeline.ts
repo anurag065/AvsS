@@ -1,38 +1,41 @@
-// New-paper pipeline: detect code -> register test -> transcribe in batches -> verify by code -> figures.
+// New-paper pipeline, all code: detect code -> register -> per batch: read the text layer with
+// coordinates, cut solution and question images out of rendered pages -> code checks.
+// Claude is never asked for text. A positions-only Claude fallback exists behind PARSER_FALLBACK.
 // Takes a service-role Supabase client so the same code runs from API routes and scripts.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { downloadBytes, moveObject, removeObjects, uploadBytes } from "@/lib/storage";
+import { detectMinutes, detectTestCode, detectTitle, subjectFromText } from "@/lib/pdf/analyze";
 import {
-  answerKeyFromText,
-  containsQuestionBodies,
-  detectMinutes,
-  detectTestCode,
-  detectTitle,
-  planBatches,
-  questionMarkers,
-  subjectFromText,
-  totalFromMarkers,
-  type Batch,
-  type Marker,
-} from "@/lib/pdf/analyze";
-import { extractImages } from "@/lib/pdf/images";
-import { slicePdf } from "@/lib/pdf/slice";
-import { bodyText, extractText } from "@/lib/pdf/text";
-import { transcribeBatch } from "./claude";
-import type { ParsedQuestion } from "./schema";
-import { normalizeForMatch, verifyNumbering, verifyQuestion } from "./verify";
+  buildDoc,
+  declaredTotal,
+  hasTextLayer,
+  questionLayout,
+  solutionLayout,
+  type QuestionEntry,
+  type Rect,
+  type SolutionEntry,
+} from "@/lib/pdf/layout";
+import { PageRenderer } from "@/lib/pdf/render";
+import { extractText, type PdfText } from "@/lib/pdf/text";
+import { fallbackEnabled, locateQuestions, type FallbackLog } from "./claude";
+import type { LocatedQuestion } from "./schema";
+import { verifyNumbering, verifyQuestion } from "./verify";
+
+export type Batch = { index: number; from: number; to: number; pageFrom: number; pageTo: number };
 
 export type ParseProgress = {
   batches: Batch[];
   done: number[];
   errors: Record<string, string>;
-  solHasQuestions: boolean;
-  solMarkers: Marker[];
-  qpMarkers: Marker[];
   solPages: number;
   qpPages: number;
-  usage: { input: number; output: number; cacheRead: number };
-  verified?: { ok: number; failed: number; numbering: string[]; figures: number };
+  total: number;
+  declared: number | null;
+  textLayer: { qp: boolean; sol: boolean };
+  found: { qp: number; sol: number }; // questions the code located in each PDF
+  fallback: FallbackLog[]; // every Claude call, with its cost
+  located: { qp: LocatedQuestion[]; sol: LocatedQuestion[] } | null; // positions from the fallback
+  verified?: { ok: number; failed: number; numbering: string[]; solutionImages: number; questionImages: number };
 };
 
 export type TestRecord = {
@@ -57,13 +60,82 @@ export type DetectResult = {
   needsParsing: boolean; // status is parsing (new, or an earlier run stopped half way)
 };
 
+export type StoredImage = { path: string; page: number; width: number; height: number };
+
 async function loadTest(supabase: SupabaseClient, testId: string): Promise<TestRecord> {
   const { data, error } = await supabase.from("tests").select("*").eq("id", testId).single();
   if (error || !data) throw new Error(`Test not found: ${error?.message ?? testId}`);
   return data as TestRecord;
 }
 
-// Step 1. Read the code from the uploaded PDFs and look it up. The user chooses nothing.
+function planBatches(solEntries: Map<number, { page: number }>, total: number, numPages: number, size = 10): Batch[] {
+  const batches: Batch[] = [];
+  for (let from = 1, i = 0; from <= total; from += size, i++) {
+    const to = Math.min(total, from + size - 1);
+    let pageFrom = numPages;
+    let pageTo = 1;
+    for (let n = from; n <= to; n++) {
+      const p = solEntries.get(n)?.page;
+      if (p) {
+        pageFrom = Math.min(pageFrom, p);
+        pageTo = Math.max(pageTo, p);
+      }
+    }
+    const next = solEntries.get(to + 1)?.page;
+    if (pageFrom > pageTo) [pageFrom, pageTo] = [1, numPages];
+    batches.push({ index: i, from, to, pageFrom, pageTo: Math.max(pageTo, next ?? pageTo) });
+  }
+  return batches;
+}
+
+// ---- fallback: positions only -----------------------------------------------------------------
+
+async function locateWithClaude(
+  document: "question-paper" | "solutions",
+  bytes: Uint8Array,
+  pdf: PdfText,
+  reason: string,
+  expectedTotal: number | null,
+  logs: FallbackLog[],
+): Promise<LocatedQuestion[]> {
+  const renderer = new PageRenderer(bytes);
+  const out: LocatedQuestion[] = [];
+  try {
+    const CHUNK = 40;
+    for (let start = 1; start <= pdf.numPages; start += CHUNK) {
+      const pages = [];
+      for (let p = start; p < Math.min(pdf.numPages + 1, start + CHUNK); p++) {
+        const img = await renderer.pageJpeg(p, 1.5);
+        const pg = pdf.pages[p - 1];
+        pages.push({ page: p, jpeg: img.bytes, width: img.width, height: img.height, pointsWidth: pg.width, pointsHeight: pg.height });
+        renderer.release(p);
+      }
+      const r = await locateQuestions({ document, pages, reason, expectedTotal });
+      logs.push(r.log);
+      out.push(...r.questions);
+    }
+  } finally {
+    await renderer.close();
+  }
+  return out;
+}
+
+// Turns fallback positions into crop rectangles. Columns are halves of the page.
+function rectsFromLocated(q: LocatedQuestion | undefined, pdf: PdfText): Rect[] {
+  if (!q) return [];
+  return q.spans
+    .filter((s) => s.page >= 1 && s.page <= pdf.numPages && s.y_bottom > s.y_top)
+    .map((s) => {
+      const pg = pdf.pages[s.page - 1];
+      const margin = pg.width * 0.05;
+      const x0 = s.column === 1 ? pg.width / 2 : margin;
+      const x1 = s.column === 0 ? pg.width / 2 : pg.width - margin;
+      return { page: s.page, x0, y0: Math.max(0, s.y_top - 2), x1, y1: Math.min(pg.height, s.y_bottom + 2) };
+    });
+}
+
+// ---- step 1: detect and register ------------------------------------------------------------
+
 export async function detectAndRegister(
   supabase: SupabaseClient,
   input: { coachingSlug: string; qpPath: string; solPath: string; userId: string | null },
@@ -91,7 +163,6 @@ export async function detectAndRegister(
     .eq("coaching_id", coaching.id)
     .eq("code", code)
     .maybeSingle();
-
   if (found) {
     // Already in the library: do not store the PDFs again.
     await removeObjects(supabase, [input.qpPath, input.solPath]);
@@ -99,21 +170,45 @@ export async function detectAndRegister(
     return { test, existing: true, needsParsing: test.status === "parsing" };
   }
 
-  const solMarkers = questionMarkers(sol);
-  const qpMarkers = questionMarkers(qp);
-  const total = totalFromMarkers(solMarkers) ?? totalFromMarkers(qpMarkers);
+  const textLayer = { qp: hasTextLayer(qp), sol: hasTextLayer(sol) };
+  const qpEntries = textLayer.qp ? questionLayout(buildDoc(qp)) : [];
+  const solEntries = textLayer.sol ? solutionLayout(buildDoc(sol)) : [];
+  const declared = declaredTotal(qp.fullText) ?? declaredTotal(sol.fullText);
+  const foundTotal = Math.max(qpEntries.at(-1)?.number ?? 0, solEntries.at(-1)?.number ?? 0);
+  let total = declared ?? foundTotal;
+
+  // Positions-only fallback: only when a text layer is missing or the code found too few questions.
+  const fallback: FallbackLog[] = [];
+  let located: ParseProgress["located"] = null;
+  const short = (n: number) => total > 0 && n < Math.ceil(total * 0.9);
+  const needQp = !textLayer.qp || short(qpEntries.length);
+  const needSol = !textLayer.sol || short(solEntries.length);
+  if ((needQp || needSol) && fallbackEnabled()) {
+    const reason = !textLayer.qp || !textLayer.sol ? "no text layer" : `code found ${qpEntries.length}/${solEntries.length} of ${total}`;
+    located = {
+      qp: needQp ? await locateWithClaude("question-paper", qpBytes, qp, reason, total || null, fallback) : [],
+      sol: needSol ? await locateWithClaude("solutions", solBytes, sol, reason, total || null, fallback) : [],
+    };
+    total = Math.max(total, ...located.qp.map((q) => q.number), ...located.sol.map((q) => q.number));
+  }
   if (!total) throw new Error("Could not find numbered questions (Q.1, Q.2, ...) in the PDFs");
 
+  const solPages = new Map<number, { page: number }>();
+  for (const s of solEntries) solPages.set(s.number, { page: s.page });
+  for (const l of located?.sol ?? []) if (!solPages.has(l.number) && l.spans[0]) solPages.set(l.number, { page: l.spans[0].page });
+
   const progress: ParseProgress = {
-    batches: planBatches(solMarkers, total, sol.numPages),
+    batches: planBatches(solPages, total, sol.numPages),
     done: [],
     errors: {},
-    solHasQuestions: containsQuestionBodies(sol.fullText, total),
-    solMarkers,
-    qpMarkers,
     solPages: sol.numPages,
     qpPages: qp.numPages,
-    usage: { input: 0, output: 0, cacheRead: 0 },
+    total,
+    declared,
+    textLayer,
+    found: { qp: qpEntries.length, sol: solEntries.length },
+    fallback,
+    located,
   };
 
   const base = `tests/${coaching.slug}/${code}`;
@@ -143,6 +238,8 @@ export async function detectAndRegister(
   return { test: inserted as TestRecord, existing: false, needsParsing: true };
 }
 
+// ---- step 2: one batch -------------------------------------------------------------------------
+
 export type BatchResult = {
   complete: boolean;
   batchIndex: number | null;
@@ -152,7 +249,26 @@ export type BatchResult = {
   error?: string;
 };
 
-// Step 2. Transcribe the next unfinished batch. One Claude call (two on a retry) per invocation.
+export function imageBase(test: Pick<TestRecord, "sol_pdf_path">): string {
+  return (test.sol_pdf_path ?? "").replace(/\/[^/]*$/, "");
+}
+
+async function cropAndStore(
+  supabase: SupabaseClient,
+  renderer: PageRenderer,
+  rects: Rect[],
+  pathFor: (k: number) => string,
+): Promise<StoredImage[]> {
+  const out: StoredImage[] = [];
+  for (let k = 0; k < rects.length; k++) {
+    const img = await renderer.crop(rects[k]);
+    const path = pathFor(k + 1);
+    await uploadBytes(supabase, path, img.bytes, img.contentType);
+    out.push({ path, page: rects[k].page, width: img.width, height: img.height });
+  }
+  return out;
+}
+
 export async function runNextBatch(supabase: SupabaseClient, testId: string): Promise<BatchResult> {
   const test = await loadTest(supabase, testId);
   const progress = test.parse_progress;
@@ -161,58 +277,57 @@ export async function runNextBatch(supabase: SupabaseClient, testId: string): Pr
   const total = progress.batches.length;
   if (!pending) return { complete: true, batchIndex: null, done: total, total, questionsSaved: 0 };
 
-  const solBytes = await downloadBytes(supabase, test.sol_pdf_path);
-  const solSlice = await slicePdf(solBytes, pending.pageFrom, pending.pageTo);
-  const numbers: number[] = [];
-  for (let n = pending.from; n <= pending.to; n++) numbers.push(n);
-
-  let qpSlice: Uint8Array | undefined;
-  if (!progress.solHasQuestions) {
-    const qpPage = new Map(progress.qpMarkers.map((m) => [m.number, m.page]));
-    const from = qpPage.get(pending.from) ?? 1;
-    const to = qpPage.get(pending.to + 1) ?? progress.qpPages;
-    qpSlice = await slicePdf(await downloadBytes(supabase, test.qp_pdf_path), from, Math.max(from, to));
-  }
-
   try {
-    const result = await transcribeBatch({
-      numbers,
-      solutionsPdf: solSlice,
-      solutionsFirstPage: pending.pageFrom,
-      questionPdf: qpSlice,
-    });
-    const solPage = new Map(progress.solMarkers.map((m) => [m.number, m.page]));
-    const rows = result.questions
-      .filter((q) => numbers.includes(q.number))
-      .map((q) => ({
-        test_id: testId,
-        number: q.number,
-        body: q.body,
-        options: q.options,
-        correct_option: q.correct_option,
-        explanation: q.explanation,
-        subject: q.subject,
-        topic: q.topic,
-        source: q.source,
-        sources: q.sources,
-        // The page comes from the text layer when we have it; Claude's value is the fallback.
-        sol_page: solPage.get(q.number) ?? q.sol_page,
-        verified: false,
-        verify_errors: null,
-      }));
-    if (rows.length) {
-      const { error } = await supabase.from("questions").upsert(rows, { onConflict: "test_id,number" });
-      if (error) throw new Error(`Could not save questions: ${error.message}`);
+    const [qpBytes, solBytes] = await Promise.all([
+      downloadBytes(supabase, test.qp_pdf_path),
+      downloadBytes(supabase, test.sol_pdf_path),
+    ]);
+    const [qp, sol] = await Promise.all([extractText(qpBytes), extractText(solBytes)]);
+    const qpEntries = new Map<number, QuestionEntry>();
+    const solEntries = new Map<number, SolutionEntry>();
+    if (progress.textLayer.qp) for (const q of questionLayout(buildDoc(qp))) qpEntries.set(q.number, q);
+    if (progress.textLayer.sol) for (const s of solutionLayout(buildDoc(sol))) solEntries.set(s.number, s);
+    const locatedQp = new Map((progress.located?.qp ?? []).map((q) => [q.number, q]));
+    const locatedSol = new Map((progress.located?.sol ?? []).map((q) => [q.number, q]));
+
+    const base = imageBase(test);
+    const qr = new PageRenderer(qpBytes);
+    const sr = new PageRenderer(solBytes);
+    const rows = [];
+    try {
+      for (let n = pending.from; n <= pending.to; n++) {
+        const q = qpEntries.get(n);
+        const s = solEntries.get(n);
+        const qRects = q?.crops.length ? q.crops : rectsFromLocated(locatedQp.get(n), qp);
+        const sRects = s?.crops.length ? s.crops : rectsFromLocated(locatedSol.get(n), sol);
+        const questionImage = await cropAndStore(supabase, qr, qRects, (k) => `${base}/questions/q${n}-${k}.webp`);
+        const solutionImages = await cropAndStore(supabase, sr, sRects, (k) => `${base}/solutions/q${n}-${k}.webp`);
+        rows.push({
+          test_id: testId,
+          number: n,
+          body: q?.body ?? "",
+          options: q?.options ?? { a: null, b: null, c: null, d: null },
+          correct_option: s?.answer ?? null,
+          explanation: null,
+          subject: s?.subject ?? null,
+          topic: s?.topic ?? null,
+          source: s?.source ?? null,
+          sources: s?.sources ?? null,
+          sol_page: s?.ansPage ?? s?.page ?? solutionImages[0]?.page ?? null,
+          figures: null,
+          solution_images: solutionImages.length ? solutionImages : null,
+          question_image: questionImage.length ? questionImage : null,
+          verified: false,
+          verify_errors: null,
+        });
+      }
+    } finally {
+      await Promise.all([qr.close(), sr.close()]);
     }
-    const next: ParseProgress = {
-      ...progress,
-      done: [...progress.done, pending.index].sort((a, b) => a - b),
-      usage: {
-        input: progress.usage.input + result.usage.input,
-        output: progress.usage.output + result.usage.output,
-        cacheRead: progress.usage.cacheRead + result.usage.cacheRead,
-      },
-    };
+    const { error } = await supabase.from("questions").upsert(rows, { onConflict: "test_id,number" });
+    if (error) throw new Error(`Could not save questions: ${error.message}`);
+
+    const next: ParseProgress = { ...progress, done: [...progress.done, pending.index].sort((a, b) => a - b) };
     delete next.errors[String(pending.index)];
     await supabase.from("tests").update({ parse_progress: next }).eq("id", testId);
     return { complete: next.done.length === total, batchIndex: pending.index, done: next.done.length, total, questionsSaved: rows.length };
@@ -224,71 +339,52 @@ export async function runNextBatch(supabase: SupabaseClient, testId: string): Pr
   }
 }
 
+// ---- step 3: checks ------------------------------------------------------------------------------
+
 export type VerifySummary = {
   status: "ready" | "needs_check";
   total: number;
   verified: number;
   failed: { number: number; errors: string[] }[];
   numbering: string[];
-  figures: number;
+  solutionImages: number;
+  questionImages: number;
 };
 
-// Step 3. Verify every question against the text layer, cut out figures, settle the test status.
 export async function verifyTest(supabase: SupabaseClient, testId: string): Promise<VerifySummary> {
   const test = await loadTest(supabase, testId);
-  if (!test.sol_pdf_path || !test.qp_pdf_path) throw new Error("Test has no PDFs");
-  const { data: qrows } = await supabase.from("questions").select("*").eq("test_id", testId).order("number");
-  const questions = (qrows ?? []) as (ParsedQuestion & { id: string })[];
-
-  const [qpBytes, solBytes] = await Promise.all([
-    downloadBytes(supabase, test.qp_pdf_path),
-    downloadBytes(supabase, test.sol_pdf_path),
-  ]);
-  const [qp, sol] = await Promise.all([extractText(qpBytes), extractText(solBytes)]);
-  const ctx = {
-    solNorm: normalizeForMatch(bodyText(sol)),
-    qpNorm: normalizeForMatch(bodyText(qp)),
-    answerKey: answerKeyFromText(sol.fullText),
-    hasExplanations: /Exp(?:lanation)?\s*[).:]/.test(sol.fullText),
-  };
+  const { data: qrows } = await supabase
+    .from("questions")
+    .select("id, number, body, options, correct_option, subject, solution_images, question_image")
+    .eq("test_id", testId)
+    .order("number");
+  const questions = (qrows ?? []) as {
+    id: string;
+    number: number;
+    body: string | null;
+    options: Record<string, string | null> | null;
+    correct_option: string | null;
+    subject: string | null;
+    solution_images: unknown[] | null;
+    question_image: unknown[] | null;
+  }[];
 
   const total = test.total_questions ?? questions.length;
   const numbering = verifyNumbering(questions.map((q) => q.number), total);
   const failed: VerifySummary["failed"] = [];
   let verifiedCount = 0;
+  let solutionImages = 0;
+  let questionImages = 0;
   for (const q of questions) {
-    const r = verifyQuestion(q, ctx);
-    if (r.verified) verifiedCount++;
-    else failed.push({ number: q.number, errors: r.errors });
+    const errors = verifyQuestion(q);
+    solutionImages += q.solution_images?.length ?? 0;
+    questionImages += q.question_image?.length ?? 0;
+    if (errors.length === 0) verifiedCount++;
+    else failed.push({ number: q.number, errors });
     await supabase
       .from("questions")
-      .update({ verified: r.verified, verify_errors: r.verified ? null : r.errors })
+      .update({ verified: errors.length === 0, verify_errors: errors.length ? errors : null })
       .eq("id", q.id);
-  }
-
-  // Figures: raster images in the solutions PDF, attached to the question whose solution covers them.
-  const markers = (test.parse_progress?.solMarkers ?? questionMarkers(sol)).slice().sort((a, b) => a.page - b.page || a.y - b.y);
-  const images = await extractImages(solBytes);
-  const figuresByNumber = new Map<number, { path: string; page: number; bbox: number[]; width: number; height: number }[]>();
-  for (const img of images) {
-    // the last question marker at or above the image on the same page, else the last one on an earlier page
-    let owner: Marker | null = null;
-    for (const m of markers) {
-      if (m.page < img.page || (m.page === img.page && m.y <= img.bbox[1] + 2)) owner = m;
-      else break;
-    }
-    if (!owner) continue;
-    const list = figuresByNumber.get(owner.number) ?? [];
-    const path = `tests/${test.coaching_id}/${test.code}/figures/q${owner.number}-${list.length + 1}.png`;
-    await uploadBytes(supabase, path, img.png, "image/png");
-    list.push({ path, page: img.page, bbox: img.bbox, width: img.width, height: img.height });
-    figuresByNumber.set(owner.number, list);
-  }
-  let figureCount = 0;
-  for (const q of questions) {
-    const figs = figuresByNumber.get(q.number) ?? null;
-    if (figs) figureCount += figs.length;
-    await supabase.from("questions").update({ figures: figs }).eq("id", q.id);
   }
 
   const subjects = new Map<string, number>();
@@ -297,11 +393,11 @@ export async function verifyTest(supabase: SupabaseClient, testId: string): Prom
 
   const status: VerifySummary["status"] = failed.length === 0 && numbering.length === 0 ? "ready" : "needs_check";
   const progress = test.parse_progress
-    ? { ...test.parse_progress, verified: { ok: verifiedCount, failed: failed.length, numbering, figures: figureCount } }
+    ? { ...test.parse_progress, verified: { ok: verifiedCount, failed: failed.length, numbering, solutionImages, questionImages } }
     : null;
   await supabase.from("tests").update({ status, subject, parse_progress: progress }).eq("id", testId);
 
-  return { status, total: questions.length, verified: verifiedCount, failed, numbering, figures: figureCount };
+  return { status, total: questions.length, verified: verifiedCount, failed, numbering, solutionImages, questionImages };
 }
 
 // After a manual correction: a flagged question becomes verified and the test status is settled again.

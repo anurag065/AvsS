@@ -89,9 +89,9 @@ export function NewTestFlow({ coaching }: { coaching: { name: string; slug: stri
       for (let i = 0; i < total; i++) {
         const from = i * 10 + 1;
         const to = Math.min(det.test.totalQuestions ?? from + 9, from + 9);
-        initial.push({ label: `Questions ${from}–${to}: text, options, answer, explanation and tags`, state: "waiting" });
+        initial.push({ label: `Questions ${from}–${to}: text and options from the paper, answer and tags from the key, solution images`, state: "waiting" });
       }
-      initial.push({ label: "Final check against the PDF text: answers, wording, 4 options and 1 answer each", state: "waiting" });
+      initial.push({ label: "Final check: numbering, 4 options and 1 answer each, a solution image for every question", state: "waiting" });
       setSteps(initial);
 
       let current = await post<PublicTest | null>(`/api/tests/${det.test.id}/status`).catch(() => null);

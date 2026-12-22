@@ -1,11 +1,11 @@
-// Phase 2 acceptance test against the real database and the sample Forum IAS paper 421101.
-// Usage: pnpm acceptance            (needs .env with Supabase keys and ANTHROPIC_API_KEY)
-//        pnpm acceptance --reset    (deletes the stored test first so it is parsed again)
+// Acceptance test of the code parser against the real database and the sample Forum IAS paper 421101.
+// Usage: pnpm acceptance            (needs .env with the Supabase keys)
+//        pnpm acceptance --reset    (deletes the stored test and its images first so it is parsed again)
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { claudeCallCount } from "../src/lib/parse/claude";
-import { detectAndRegister, runNextBatch, verifyTest } from "../src/lib/parse/pipeline";
+import { detectAndRegister, imageBase, runNextBatch, verifyTest } from "../src/lib/parse/pipeline";
 import { removeObjects, uploadBytes } from "../src/lib/storage";
 
 process.loadEnvFile(".env");
@@ -40,13 +40,19 @@ async function main() {
   });
   const reset = process.argv.includes("--reset");
 
-  const { data: coaching } = await supabase.from("coachings").select("id").eq("slug", "forum-ias").single();
+  const { data: coaching } = await supabase.from("coachings").select("id, slug").eq("slug", "forum-ias").single();
   if (!coaching) throw new Error("coachings table has no forum-ias row; run pnpm migrate first");
   if (reset) {
-    const { data: old } = await supabase.from("tests").select("id").eq("coaching_id", coaching.id).eq("code", "421101").maybeSingle();
+    const { data: old } = await supabase.from("tests").select("id, sol_pdf_path").eq("coaching_id", coaching.id).eq("code", "421101").maybeSingle();
     if (old) {
+      const base = imageBase(old);
+      for (const folder of ["questions", "solutions", "figures"]) {
+        const { data: files } = await supabase.storage.from("papers").list(`${base}/${folder}`, { limit: 1000 });
+        await removeObjects(supabase, (files ?? []).map((f) => `${base}/${folder}/${f.name}`));
+      }
+      await removeObjects(supabase, [`${base}/question-paper.pdf`, `${base}/solutions.pdf`]);
       await supabase.from("tests").delete().eq("id", old.id);
-      console.log("reset: deleted stored test 421101");
+      console.log("reset: deleted stored test 421101, its PDFs and images");
     }
   }
 
@@ -69,22 +75,25 @@ async function main() {
   console.log(`detect: code=${det1.test.code} existing=${det1.existing} needsParsing=${det1.needsParsing}`);
   if (det1.needsParsing) {
     for (;;) {
+      const t = Date.now();
       const r = await runNextBatch(supabase, det1.test.id);
-      console.log(`batch ${r.batchIndex}: done ${r.done}/${r.total} saved=${r.questionsSaved}${r.error ? ` error=${r.error}` : ""}`);
+      console.log(`batch ${r.batchIndex}: done ${r.done}/${r.total} saved=${r.questionsSaved} in ${((Date.now() - t) / 1000).toFixed(1)}s${r.error ? ` error=${r.error}` : ""}`);
       if (r.error) throw new Error(r.error);
       if (r.complete) break;
     }
     const v = await verifyTest(supabase, det1.test.id);
-    console.log(`verify: status=${v.status} verified=${v.verified}/${v.total} figures=${v.figures}`);
+    console.log(`verify: status=${v.status} verified=${v.verified}/${v.total} solutionImages=${v.solutionImages} questionImages=${v.questionImages}`);
     for (const f of v.failed) console.log(`  Q${f.number}: ${f.errors.join("; ")}`);
   }
-  console.log(`first run: ${((Date.now() - t0) / 1000).toFixed(0)}s, Claude calls=${claudeCallCount() - callsBefore}`);
+  const firstRunCalls = claudeCallCount() - callsBefore;
+  console.log(`first run: ${((Date.now() - t0) / 1000).toFixed(0)}s, Claude calls=${firstRunCalls}`);
 
   const { data: test } = await supabase.from("tests").select("*").eq("id", det1.test.id).single();
   const { data: questions } = await supabase.from("questions").select("*").eq("test_id", det1.test.id).order("number");
   const qs = questions ?? [];
 
   check("50 questions", qs.length === 50, String(qs.length));
+  check("zero Claude calls while parsing", firstRunCalls === 0 && (test?.parse_progress?.fallback ?? []).length === 0, `${firstRunCalls} calls`);
   check("all verified", qs.every((q) => q.verified), `${qs.filter((q) => !q.verified).map((q) => q.number).join(",") || "none"} unverified`);
   check("status ready", test?.status === "ready", String(test?.status));
   check("subject Polity", test?.subject === "Polity", String(test?.subject));
@@ -96,9 +105,15 @@ async function main() {
   for (const q of qs) topics.set(q.topic ?? "null", (topics.get(q.topic ?? "null") ?? 0) + 1);
   const topicOk = Object.entries(EXPECTED_TOPICS).every(([t, n]) => topics.get(t) === n) && topics.size === Object.keys(EXPECTED_TOPICS).length;
   check("topic counts", topicOk, [...topics.entries()].map(([t, n]) => `${t}=${n}`).join(", "));
-  check("every explanation present", qs.every((q) => (q.explanation ?? "").length > 50));
-  check("figures attached", qs.some((q) => Array.isArray(q.figures) && q.figures.length > 0), `${qs.reduce((s, q) => s + ((q.figures as unknown[] | null)?.length ?? 0), 0)} figures`);
+  check("every question has text and 4 options", qs.every((q) => (q.body ?? "").length > 10 && ["a", "b", "c", "d"].every((k) => (q.options?.[k] ?? "").length > 0)));
+  check("no explanation text stored", qs.every((q) => q.explanation === null));
+  const solCount = qs.reduce((s, q) => s + ((q.solution_images as unknown[] | null)?.length ?? 0), 0);
+  check("solution image(s) for every question", qs.every((q) => ((q.solution_images as unknown[] | null)?.length ?? 0) >= 1), `${solCount} images`);
+  check("question image for every question", qs.every((q) => ((q.question_image as unknown[] | null)?.length ?? 0) >= 1));
   check("sol_page set", qs.every((q) => typeof q.sol_page === "number"));
+  const base = imageBase(test!);
+  const { data: solFiles } = await supabase.storage.from("papers").list(`${base}/solutions`, { limit: 1000 });
+  check("solution images in storage", (solFiles ?? []).length === solCount, `${(solFiles ?? []).length} files`);
 
   // Second upload of the same PDFs: zero Claude calls, PDFs not stored again.
   const callsMid = claudeCallCount();

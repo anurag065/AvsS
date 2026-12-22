@@ -6,7 +6,7 @@ const nextConfig: NextConfig = {
   agentRules: false,
   experimental: { agentUpgrade: false },
   // PDF libraries are loaded from node_modules at runtime instead of being bundled.
-  serverExternalPackages: ["pdfjs-dist", "pdf-lib", "pngjs"],
+  serverExternalPackages: ["pdfjs-dist", "pdf-lib", "@napi-rs/canvas"],
   turbopack: {
     rules: {
       "*.css": {

@@ -331,7 +331,25 @@ export function TestRunner({ attemptId, test, askConfidence, remainingSeconds, q
               ) : null}
             </div>
 
-            <QuestionText text={current.body} className="mt-4 text-[17px]" />
+            {current.body.trim() ? (
+              <QuestionText text={current.body} className="mt-4 text-[17px]" />
+            ) : current.questionImage?.length ? (
+              <div className="mt-4 flex flex-col gap-2">
+                {current.questionImage.map((img, k) => (
+                  // eslint-disable-next-line @next/next/no-img-element -- served through a signed redirect
+                  <img
+                    key={k}
+                    src={`/api/tests/${test.id}/image?path=${encodeURIComponent(img.path)}`}
+                    alt={`Question ${current.number} as printed`}
+                    width={img.width}
+                    height={img.height}
+                    className="block h-auto w-full rounded-lg border border-line"
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className="mt-4 text-sm text-muted">Question text is not available for this paper.</p>
+            )}
 
             <div role="radiogroup" aria-label="Options" className="mt-5 flex flex-col gap-2.5">
               {LETTERS.map(optionButton)}

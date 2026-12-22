@@ -110,11 +110,6 @@ export default async function EditQuestionPage({
           </select>
         </label>
 
-        <label className="flex flex-col gap-1.5 text-sm font-semibold">
-          Explanation (the whole Exp block)
-          <textarea name="explanation" defaultValue={q.explanation ?? ""} rows={14} className={field} />
-        </label>
-
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1.5 text-sm font-semibold">
             Subject

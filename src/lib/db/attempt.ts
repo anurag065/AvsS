@@ -9,6 +9,7 @@ export type AttemptQuestion = {
   body: string;
   options: Partial<Record<OptionKey, string | null>>;
   verified: boolean;
+  questionImage: { path: string; page: number; width: number; height: number }[] | null; // shown when the paper has no text layer
 };
 
 export type AttemptResponse = {
@@ -42,7 +43,7 @@ export async function loadAttempt(attemptId: string): Promise<AttemptData | null
 
   const [testRes, questionsRes, responsesRes] = await Promise.all([
     supabase.from("tests").select("id, code, title, subject, total_questions").eq("id", attempt.test_id).single(),
-    supabase.from("questions_safe").select("id, number, body, options, verified").eq("test_id", attempt.test_id).order("number"),
+    supabase.from("questions_safe").select("id, number, body, options, verified, question_image").eq("test_id", attempt.test_id).order("number"),
     supabase
       .from("responses")
       .select("question_id, selected_option, confidence, marked_for_review, time_spent_seconds")
@@ -65,6 +66,7 @@ export async function loadAttempt(attemptId: string): Promise<AttemptData | null
       body: q.body as string,
       options: (q.options ?? {}) as AttemptQuestion["options"],
       verified: Boolean(q.verified),
+      questionImage: (q.question_image as AttemptQuestion["questionImage"]) ?? null,
     })),
     responses: (responsesRes.data ?? []).map((r) => ({
       questionId: r.question_id as string,

@@ -1,28 +1,22 @@
 import { z } from "zod";
 
-export const OptionsSchema = z.object({
-  a: z.string().nullable(),
-  b: z.string().nullable(),
-  c: z.string().nullable(),
-  d: z.string().nullable(),
+// The only thing Claude may ever return about a paper: where things are. Never text.
+const SpanSchema = z.object({
+  page: z.number().int().min(1), // page number as labelled in the request
+  y_top: z.number(), // PDF points from the top of the page
+  y_bottom: z.number(),
+  column: z.number().int().min(0).max(1).nullable(), // 0 = left, 1 = right, null = single column
 });
 
-export const ParsedQuestionSchema = z.object({
-  number: z.number().int(),
-  body: z.string(),
-  options: OptionsSchema,
-  correct_option: z.enum(["a", "b", "c", "d"]).nullable(),
-  explanation: z.string().nullable(),
-  subject: z.string().nullable(),
-  topic: z.string().nullable(),
-  source: z.string().nullable(),
-  sources: z.string().nullable(),
-  sol_page: z.number().int().nullable(),
+export const LocatedQuestionSchema = z.object({
+  number: z.number().int().min(1),
+  spans: z.array(SpanSchema), // the block for this question in the attached document, in reading order
 });
 
-export const ParsedBatchSchema = z.object({
-  questions: z.array(ParsedQuestionSchema),
+export const LocateResultSchema = z.object({
+  questions: z.array(LocatedQuestionSchema),
 });
 
-export type ParsedQuestion = z.infer<typeof ParsedQuestionSchema>;
-export type ParsedBatch = z.infer<typeof ParsedBatchSchema>;
+export type LocatedSpan = z.infer<typeof SpanSchema>;
+export type LocatedQuestion = z.infer<typeof LocatedQuestionSchema>;
+export type LocateResult = z.infer<typeof LocateResultSchema>;
