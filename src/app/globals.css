@@ -2,6 +2,7 @@
 
 @theme {
   --color-ground: #f5f6f8;
+  --color-surface: #ffffff;
   --color-line: #dfe3ea;
   --color-line-soft: #edf0f4;
   --color-field: #e6eaf0;
@@ -9,6 +10,7 @@
   --color-muted: #4b5565;
   --color-muted-2: #8a93a3;
   --color-muted-3: #c5cbd6;
+  --color-ink-muted: #c5cbd6; /* text on an ink background */
   --color-primary: #1d4ed8;
   --color-primary-deep: #1e3a8a;
   --color-primary-soft: #eef2ff;
@@ -24,6 +26,30 @@
 
 html {
   color-scheme: light;
+}
+
+/* Dark palette. `data-theme` is set on <html> before paint by the inline script in
+   src/app/layout.tsx and switched by ThemeToggle; the choice is kept in localStorage. */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --color-ground: #0f1218;
+  --color-surface: #171b23;
+  --color-line: #2a3040;
+  --color-line-soft: #1f2430;
+  --color-field: #232936;
+  --color-ink: #e8eaf0;
+  --color-muted: #a3abba;
+  --color-muted-2: #717a8b;
+  --color-muted-3: #3f4654;
+  --color-ink-muted: #4b5565;
+  --color-primary: #5b7cfa;
+  --color-primary-deep: #7f9bff;
+  --color-primary-soft: #1c2745;
+  --color-review: #f0a24a;
+  --color-correct: #5fd08a;
+  --color-correct-soft: #12271b;
+  --color-wrong: #f87171;
+  --color-wrong-soft: #2d1a1a;
 }
 
 body {

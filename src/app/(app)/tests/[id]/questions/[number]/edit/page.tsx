@@ -52,7 +52,7 @@ export default async function EditQuestionPage({
           href={`/api/tests/${id}/pdf?which=sol&page=${q.sol_page ?? 1}`}
           target="_blank"
           rel="noreferrer"
-          className="flex min-h-11 items-center rounded-lg border border-muted-2 bg-white px-4 text-sm font-semibold text-ink"
+          className="flex min-h-11 items-center rounded-lg border border-muted-2 bg-surface px-4 text-sm font-semibold text-ink"
         >
           Open solutions PDF{q.sol_page ? ` at page ${q.sol_page}` : ""}
         </a>
@@ -60,7 +60,7 @@ export default async function EditQuestionPage({
           href={`/api/tests/${id}/pdf?which=qp&page=1`}
           target="_blank"
           rel="noreferrer"
-          className="flex min-h-11 items-center rounded-lg border border-muted-2 bg-white px-4 text-sm font-semibold text-ink"
+          className="flex min-h-11 items-center rounded-lg border border-muted-2 bg-surface px-4 text-sm font-semibold text-ink"
         >
           Open question paper
         </a>
@@ -80,7 +80,7 @@ export default async function EditQuestionPage({
       ) : null}
       {saved ? <div className="rounded-lg bg-correct-soft p-4 text-sm font-semibold text-correct">Saved. Scores were recalculated.</div> : null}
 
-      <form action={saveCorrection} className="flex flex-col gap-5 rounded-[14px] border border-line bg-white p-6">
+      <form action={saveCorrection} className="flex flex-col gap-5 rounded-[14px] border border-line bg-surface p-6">
         <input type="hidden" name="testId" value={id} />
         <input type="hidden" name="questionId" value={q.id} />
 

@@ -28,7 +28,7 @@ export function ZoomImage({ src, alt, width, height, className = "" }: Props) {
         type="button"
         onClick={() => setOpen(true)}
         aria-label={`${alt}. Tap to zoom`}
-        className={`block w-full cursor-zoom-in overflow-hidden rounded-lg border border-line bg-white ${className}`}
+        className={`block w-full cursor-zoom-in overflow-hidden rounded-lg border border-line bg-surface ${className}`}
       >
         {/* eslint-disable-next-line @next/next/no-img-element -- crops are served through a signed redirect */}
         <img src={src} alt={alt} width={width} height={height} loading="lazy" className="block h-auto w-full" />
@@ -38,13 +38,13 @@ export function ZoomImage({ src, alt, width, height, className = "" }: Props) {
           role="dialog"
           aria-modal="true"
           aria-label={alt}
-          className="fixed inset-0 z-30 overflow-auto bg-ink/90 p-3"
+          className="fixed inset-0 z-30 overflow-auto bg-black/90 p-3"
           onClick={() => setOpen(false)}
         >
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="fixed right-4 top-4 z-40 flex min-h-11 items-center rounded-lg bg-white px-4 text-sm font-bold text-ink"
+            className="fixed right-4 top-4 z-40 flex min-h-11 items-center rounded-lg bg-surface px-4 text-sm font-bold text-ink"
           >
             Close
           </button>

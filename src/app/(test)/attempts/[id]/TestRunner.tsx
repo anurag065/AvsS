@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Wordmark } from "@/components/AppHeader";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { QuestionText } from "@/components/QuestionText";
 import type { AttemptQuestion, AttemptResponse, AttemptTest } from "@/lib/db/attempt";
 import type { Confidence, OptionKey } from "@/lib/db/types";
@@ -258,7 +259,7 @@ export function TestRunner({ attemptId, test, askConfidence, remainingSeconds, q
         aria-checked={sel}
         onClick={() => update(current.id, { selected: sel ? null : k })}
         className={`flex min-h-12 w-full items-start gap-3 rounded-lg border-2 px-4 py-3 text-left text-[16px] leading-relaxed ${
-          sel ? "border-primary bg-primary-soft" : "border-line bg-white hover:border-muted-2"
+          sel ? "border-primary bg-primary-soft" : "border-line bg-surface hover:border-muted-2"
         }`}
       >
         <span
@@ -279,19 +280,19 @@ export function TestRunner({ attemptId, test, askConfidence, remainingSeconds, q
     let cls = "min-h-10 rounded-lg border-2 font-display text-sm font-bold ";
     if (r?.selected && r?.marked) cls += "border-review bg-primary text-white";
     else if (r?.selected) cls += "border-primary bg-primary text-white";
-    else if (r?.marked) cls += "border-review bg-white text-review";
+    else if (r?.marked) cls += "border-review bg-surface text-review";
     else if (visited.has(q.id)) cls += "border-field bg-field text-ink";
-    else cls += "border-line bg-white text-muted";
+    else cls += "border-line bg-surface text-muted";
     if (isCurrent) cls += " ring-2 ring-ink ring-offset-1";
     return cls;
   };
 
-  const btn = "flex min-h-11 items-center justify-center rounded-lg border border-muted-2 bg-white px-4 text-[15px] font-semibold text-ink hover:border-ink disabled:cursor-not-allowed disabled:opacity-40";
+  const btn = "flex min-h-11 items-center justify-center rounded-lg border border-muted-2 bg-surface px-4 text-[15px] font-semibold text-ink hover:border-ink disabled:cursor-not-allowed disabled:opacity-40";
   const primaryBtn = "flex min-h-11 items-center justify-center rounded-lg bg-primary px-5 text-[15px] font-bold text-white hover:bg-primary-deep disabled:cursor-not-allowed disabled:opacity-50";
 
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="sticky top-0 z-10 border-b border-line bg-white">
+      <header className="sticky top-0 z-10 border-b border-line bg-surface">
         <div className="mx-auto flex max-w-[1280px] flex-wrap items-center gap-x-6 gap-y-2 px-6 py-3">
           <Wordmark />
           <div className="flex min-w-0 items-baseline gap-2">
@@ -315,6 +316,7 @@ export function TestRunner({ attemptId, test, askConfidence, remainingSeconds, q
               {clock(secondsLeft)}
             </div>
           )}
+          <ThemeToggle />
           <button type="button" onClick={() => setConfirming(true)} disabled={submitting} className={primaryBtn}>
             Submit
           </button>
@@ -323,9 +325,14 @@ export function TestRunner({ attemptId, test, askConfidence, remainingSeconds, q
 
       <main className="mx-auto flex w-full max-w-[1280px] flex-wrap gap-6 px-6 pb-14 pt-6">
         <section className="flex min-w-0 flex-[999_1_560px] flex-col gap-4">
-          <div className="rounded-xl border border-line bg-white p-6">
+          <div className="rounded-xl border border-line bg-surface p-6">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <h1 className="font-display text-[22px] font-bold">Question {current.number}</h1>
+              {current.origin ? (
+                <span className="rounded-md bg-ground px-2 py-0.5 text-xs font-semibold text-muted">
+                  {current.origin.code} · Q{current.origin.number}
+                </span>
+              ) : null}
               {local.marked ? (
                 <span className="rounded-md border border-review px-2 py-0.5 text-xs font-semibold text-review">Marked for review</span>
               ) : null}
@@ -339,7 +346,7 @@ export function TestRunner({ attemptId, test, askConfidence, remainingSeconds, q
                   // eslint-disable-next-line @next/next/no-img-element -- served through a signed redirect
                   <img
                     key={k}
-                    src={`/api/tests/${test.id}/image?path=${encodeURIComponent(img.path)}`}
+                    src={`/api/tests/${current.testId}/image?path=${encodeURIComponent(img.path)}`}
                     alt={`Question ${current.number} as printed`}
                     width={img.width}
                     height={img.height}
@@ -368,7 +375,7 @@ export function TestRunner({ attemptId, test, askConfidence, remainingSeconds, q
                         aria-pressed={sel}
                         onClick={() => update(current.id, { confidence: sel ? null : c })}
                         className={`min-h-10 rounded-lg border-2 px-4 text-[15px] font-semibold ${
-                          sel ? "border-ink bg-ink text-white" : "border-line bg-white text-ink"
+                          sel ? "border-ink bg-ink text-ground" : "border-line bg-surface text-ink"
                         }`}
                       >
                         {c}%
@@ -414,7 +421,7 @@ export function TestRunner({ attemptId, test, askConfidence, remainingSeconds, q
           <div className="text-xs text-muted-2">Keys: a–d or 1–4 to answer, ← → to move, m to mark.</div>
         </section>
 
-        <aside className="flex min-w-0 flex-[1_1_300px] flex-col gap-4 self-start rounded-xl border border-line bg-white p-5 lg:sticky lg:top-[76px]">
+        <aside className="flex min-w-0 flex-[1_1_300px] flex-col gap-4 self-start rounded-xl border border-line bg-surface p-5 lg:sticky lg:top-[76px]">
           <h2 className="font-display text-lg font-bold">Questions</h2>
           <div className="grid grid-cols-5 gap-2 sm:grid-cols-8 lg:grid-cols-5">
             {questions.map((q, i) => (
@@ -434,7 +441,7 @@ export function TestRunner({ attemptId, test, askConfidence, remainingSeconds, q
               <span className="h-4 w-4 rounded border-2 border-primary bg-primary" /> Answered · {counts.answered}
             </li>
             <li className="flex items-center gap-2">
-              <span className="h-4 w-4 rounded border-2 border-review bg-white" /> Marked for review · {counts.marked}
+              <span className="h-4 w-4 rounded border-2 border-review bg-surface" /> Marked for review · {counts.marked}
             </li>
             <li className="flex items-center gap-2">
               <span className="h-4 w-4 rounded border-2 border-field bg-field" /> Not answered · {counts.unanswered}
@@ -447,8 +454,8 @@ export function TestRunner({ attemptId, test, askConfidence, remainingSeconds, q
       </main>
 
       {confirming ? (
-        <div role="dialog" aria-modal="true" aria-labelledby="submit-title" className="fixed inset-0 z-20 flex items-center justify-center bg-ink/50 p-6">
-          <div className="flex w-full max-w-[460px] flex-col gap-4 rounded-xl bg-white p-6">
+        <div role="dialog" aria-modal="true" aria-labelledby="submit-title" className="fixed inset-0 z-20 flex items-center justify-center bg-black/60 p-6">
+          <div className="flex w-full max-w-[460px] flex-col gap-4 rounded-xl bg-surface p-6">
             <h2 id="submit-title" className="font-display text-[22px] font-bold">
               Submit the test?
             </h2>

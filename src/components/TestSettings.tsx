@@ -76,7 +76,7 @@ export function TestSettings({ defaultMinutes, marksCorrect, marksWrong, totalQu
                   aria-checked={sel}
                   onClick={() => setMode(o.key)}
                   className={`flex min-h-11 items-center rounded-lg border-2 px-4 text-left text-[15px] font-semibold ${
-                    sel ? "border-primary bg-primary-soft" : "border-line bg-white"
+                    sel ? "border-primary bg-primary-soft" : "border-line bg-surface"
                   }`}
                 >
                   {o.label}
@@ -102,7 +102,7 @@ export function TestSettings({ defaultMinutes, marksCorrect, marksWrong, totalQu
                 aria-pressed={sel}
                 onClick={() => setTimer(m)}
                 className={`min-h-11 rounded-lg border-2 px-4 text-[15px] font-semibold ${
-                  sel ? "border-primary bg-primary-soft" : "border-line bg-white"
+                  sel ? "border-primary bg-primary-soft" : "border-line bg-surface"
                 }`}
               >
                 {m === null ? "No timer" : `${m} min`}

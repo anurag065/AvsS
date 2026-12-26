@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { signIn } from "./actions";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 export const metadata: Metadata = { title: "Sign in" };
 
@@ -17,14 +18,15 @@ export default async function LoginPage({
   const { error, next } = await searchParams;
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-6 py-16">
+    <main className="relative mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-6 py-16">
+      <ThemeToggle className="absolute right-6 top-6" />
       <div className="mb-8 flex items-baseline gap-1.5 font-display text-3xl font-bold">
         <span className="text-primary">A</span>
         <span className="text-base text-muted">vs</span>
         <span className="text-review">S</span>
       </div>
 
-      <div className="rounded-2xl border border-line bg-white p-7">
+      <div className="rounded-2xl border border-line bg-surface p-7">
         <h1 className="font-display text-2xl font-bold">Sign in</h1>
         <p className="mt-2 text-sm text-muted">Private practice tests for two. Enter your email; there is no password.</p>
 

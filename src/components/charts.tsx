@@ -28,7 +28,7 @@ export function ScoreLine({ points, width = 640, height = 200 }: { points: LineP
       {n > 1 ? <path d={d} fill="none" stroke="var(--color-primary)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" /> : null}
       {points.map((p, i) => (
         <g key={i}>
-          <circle cx={x(i)} cy={y(p.value)} r={5} fill="var(--color-primary)" stroke="white" strokeWidth={2}>
+          <circle cx={x(i)} cy={y(p.value)} r={5} fill="var(--color-primary)" stroke="var(--color-surface)" strokeWidth={2}>
             <title>{p.title}</title>
           </circle>
           <circle cx={x(i)} cy={y(p.value)} r={14} fill="transparent">

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { DifficultyRating } from "@/components/DifficultyRating";
 import { requireUser } from "@/lib/auth/session";
 import type { AttemptRow, Confidence, OptionKey } from "@/lib/db/types";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -8,7 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Result" };
 
-type QuestionRow = { id: string; number: number; topic: string | null; correct_option: OptionKey | null; verified: boolean };
+type QuestionRow = { id: string; test_id: string; number: number; topic: string | null; correct_option: OptionKey | null; verified: boolean };
 type ResponseRow = {
   question_id: string;
   selected_option: OptionKey | null;
@@ -17,6 +18,7 @@ type ResponseRow = {
   marked_for_review: boolean;
   time_spent_seconds: number;
 };
+type TestInfo = { id: string | null; code: string; title: string | null; subject: string | null };
 
 function fmtTime(total: number | null) {
   if (total === null) return "–";
@@ -29,8 +31,11 @@ function fmtMarks(n: number) {
   return Number.isInteger(n) ? String(n) : n.toFixed(2);
 }
 
+const ghostBtn = "flex min-h-11 items-center rounded-lg border border-muted-2 bg-surface px-4 text-[15px] font-semibold text-ink hover:text-ink";
+const primaryBtn = "flex min-h-11 items-center rounded-lg bg-primary px-5 text-[15px] font-bold text-white hover:bg-primary-deep hover:text-white";
+
 export default async function ResultPage({ params }: { params: Promise<{ id: string }> }) {
-  await requireUser();
+  const user = await requireUser();
   const { id } = await params;
 
   // The attempt and responses are read under RLS: only the owner gets rows (rule 5).
@@ -39,28 +44,42 @@ export default async function ResultPage({ params }: { params: Promise<{ id: str
   if (!attemptRow) notFound();
   const attempt = attemptRow as AttemptRow;
   if (attempt.status !== "submitted") redirect(`/attempts/${id}`);
-
-  const [{ data: test }, { data: responseRows }] = await Promise.all([
-    supabase.from("tests").select("id, code, title, subject, total_questions, status").eq("id", attempt.test_id).single(),
-    supabase
-      .from("responses")
-      .select("question_id, selected_option, is_correct, confidence, marked_for_review, time_spent_seconds")
-      .eq("attempt_id", id),
-  ]);
-  if (!test) notFound();
+  const practice = attempt.mode === "practice";
+  const wrongOnly = attempt.mode === "wrong_only";
+  const subset = attempt.question_ids ?? null;
 
   // The attempt is closed, so the stored answers may be shown. Full rows are read on the server only.
   const admin = createAdminClient();
-  const { data: questionRows } = await admin
-    .from("questions")
-    .select("id, number, topic, correct_option, verified")
-    .eq("test_id", attempt.test_id)
-    .order("number");
-  const subset = (attempt as unknown as { question_ids: string[] | null }).question_ids;
-  const questions = ((questionRows ?? []) as QuestionRow[]).filter((q) => !subset?.length || subset.includes(q.id));
-  const responses = new Map(((responseRows ?? []) as ResponseRow[]).map((r) => [r.question_id, r]));
-  const wrongOnly = attempt.mode === "wrong_only";
+  const questionQuery = admin.from("questions").select("id, test_id, number, topic, correct_option, verified");
+  const [{ data: responseRows }, { data: questionRows }, { data: testRow }, { data: ratingRow }] = await Promise.all([
+    supabase.from("responses").select("question_id, selected_option, is_correct, confidence, marked_for_review, time_spent_seconds").eq("attempt_id", id),
+    attempt.test_id ? questionQuery.eq("test_id", attempt.test_id).order("number") : questionQuery.in("id", subset ?? []),
+    attempt.test_id ? supabase.from("tests").select("id, code, title, subject").eq("id", attempt.test_id).single() : Promise.resolve({ data: null }),
+    attempt.test_id ? supabase.from("test_ratings").select("difficulty").eq("user_id", user.id).eq("test_id", attempt.test_id).maybeSingle() : Promise.resolve({ data: null }),
+  ]);
+  if (attempt.test_id && !testRow) notFound();
 
+  let questions = (questionRows ?? []) as QuestionRow[];
+  if (practice) {
+    // Practice questions keep the shuffled order they were played in.
+    const order = new Map((subset ?? []).map((q, i) => [q, i]));
+    questions = questions.slice().sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+  } else if (subset?.length) {
+    questions = questions.filter((q) => subset.includes(q.id));
+  }
+  const test: TestInfo = testRow
+    ? { id: testRow.id as string, code: testRow.code as string, title: (testRow.title as string | null) ?? null, subject: (testRow.subject as string | null) ?? null }
+    : { id: null, code: "Practice", title: "Mistakes practice", subject: null };
+
+  // Practice: which paper each question came from, for the table.
+  const paperCode = new Map<string, string>();
+  if (practice) {
+    const testIds = [...new Set(questions.map((q) => q.test_id))];
+    const { data: tests } = testIds.length ? await supabase.from("tests").select("id, code").in("id", testIds) : { data: [] };
+    for (const t of tests ?? []) paperCode.set(t.id as string, t.code as string);
+  }
+
+  const responses = new Map(((responseRows ?? []) as ResponseRow[]).map((r) => [r.question_id, r]));
   const marksCorrect = Number(attempt.marks_correct);
   const marksWrong = Number(attempt.marks_wrong);
   const correct = attempt.correct_count ?? 0;
@@ -103,42 +122,60 @@ export default async function ResultPage({ params }: { params: Promise<{ id: str
   const th = "border-b border-line px-4 py-3 text-left font-semibold text-muted";
   const td = "border-b border-line-soft px-4 py-3";
   const tileBase = "flex flex-col gap-1 rounded-xl p-5";
-  const tile = `${tileBase} border border-line bg-white`;
+  const tile = `${tileBase} border border-line bg-surface`;
+  const when = attempt.submitted_at ? ` · ${new Date(attempt.submitted_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` : "";
 
   return (
     <main className="mx-auto flex max-w-[1160px] flex-col gap-8 px-6 pb-14 pt-9">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="text-sm font-semibold text-muted">
-            {test.code} · attempt {attempt.attempt_no}
+            {practice ? `Practice ${attempt.attempt_no}` : `${test.code} · attempt ${attempt.attempt_no}`}
             {wrongOnly ? " · wrong answers only" : ""}
-            {attempt.submitted_at ? ` · ${new Date(attempt.submitted_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` : ""}
+            {when}
           </div>
           <h1 className="font-display text-[34px] font-bold leading-[1.15]">{test.title ?? `Test ${test.code}`}</h1>
           <p className="mt-2 text-base text-muted">
-            {[test.subject, `${questions.length} questions`, attempt.timer_minutes ? `${attempt.timer_minutes} min timer` : "no timer"]
+            {[
+              practice ? `${paperCode.size} paper${paperCode.size === 1 ? "" : "s"}` : test.subject,
+              `${questions.length} questions`,
+              attempt.timer_minutes ? `${attempt.timer_minutes} min timer` : "no timer",
+            ]
               .filter(Boolean)
               .join(" · ")}
           </p>
         </div>
         <div className="flex flex-wrap gap-2.5">
-          <Link href={`/tests/${test.id}/attempts`} className="flex min-h-11 items-center rounded-lg border border-muted-2 bg-white px-4 text-[15px] font-semibold text-ink hover:text-ink">
-            All attempts
-          </Link>
-          <Link href={`/tests/${test.id}/review`} className="flex min-h-11 items-center rounded-lg border border-muted-2 bg-white px-4 text-[15px] font-semibold text-ink hover:text-ink">
-            Review answers
-          </Link>
-          <Link href={`/tests/${test.id}/start`} className="flex min-h-11 items-center rounded-lg bg-primary px-5 text-[15px] font-bold text-white hover:bg-primary-deep hover:text-white">
-            Reattempt
-          </Link>
+          {practice ? (
+            <>
+              <Link href="/review" className={ghostBtn}>
+                Mistakes
+              </Link>
+              <Link href="/review#practice" className={primaryBtn}>
+                Practice again
+              </Link>
+            </>
+          ) : (
+            <>
+              <Link href={`/tests/${test.id}/attempts`} className={ghostBtn}>
+                All attempts
+              </Link>
+              <Link href={`/tests/${test.id}/review`} className={ghostBtn}>
+                Review answers
+              </Link>
+              <Link href={`/tests/${test.id}/start`} className={primaryBtn}>
+                Reattempt
+              </Link>
+            </>
+          )}
         </div>
       </div>
 
       <section className="grid grid-cols-2 gap-3.5 md:grid-cols-4">
-        <div className={`${tileBase} col-span-2 bg-ink text-white md:col-span-1`}>
-          <div className="text-[13px] font-semibold uppercase tracking-[0.08em] text-muted-3">Score</div>
+        <div className={`${tileBase} col-span-2 bg-ink text-ground md:col-span-1`}>
+          <div className="text-[13px] font-semibold uppercase tracking-[0.08em] text-ink-muted">Score</div>
           <div className="font-display text-[44px] font-bold leading-[1.1]">{fmtMarks(score)}</div>
-          <div className="text-sm text-muted-3">out of {fmtMarks(maxScore)}</div>
+          <div className="text-sm text-ink-muted">out of {fmtMarks(maxScore)}</div>
         </div>
         <div className={tile}>
           <div className="text-sm font-semibold text-muted">Correct</div>
@@ -159,20 +196,27 @@ export default async function ResultPage({ params }: { params: Promise<{ id: str
         </div>
       </section>
 
+      {test.id ? <DifficultyRating testId={test.id} initial={(ratingRow?.difficulty as number | null | undefined) ?? null} /> : null}
+
       {unverified > 0 ? (
         <div className="rounded-lg bg-wrong-soft p-4 text-sm text-wrong">
-          {unverified} question{unverified === 1 ? "" : "s"} in this paper still need a check against the PDF. The score uses the stored
-          answers and is re-computed when a question is corrected.{" "}
-          <Link href={`/tests/${test.id}/start`} className="font-semibold">
-            See which
-          </Link>
+          {unverified} question{unverified === 1 ? "" : "s"} here still need a check against the PDF. The score uses the stored answers and is
+          re-computed when a question is corrected.
+          {test.id ? (
+            <>
+              {" "}
+              <Link href={`/tests/${test.id}/start`} className="font-semibold">
+                See which
+              </Link>
+            </>
+          ) : null}
         </div>
       ) : null}
 
       <div className="flex flex-wrap gap-6">
         <section className="flex min-w-0 flex-[2_1_420px] flex-col gap-3">
           <h2 className="font-display text-[22px] font-bold">By topic</h2>
-          <div className="overflow-x-auto rounded-xl border border-line bg-white">
+          <div className="overflow-x-auto rounded-xl border border-line bg-surface">
             <table className="w-full min-w-[560px] border-separate border-spacing-0 text-sm">
               <thead>
                 <tr>
@@ -203,7 +247,7 @@ export default async function ResultPage({ params }: { params: Promise<{ id: str
         {attempt.ask_confidence && confidenceRows.length ? (
           <section className="flex min-w-0 flex-[1_1_300px] flex-col gap-3">
             <h2 className="font-display text-[22px] font-bold">By confidence</h2>
-            <div className="overflow-x-auto rounded-xl border border-line bg-white">
+            <div className="overflow-x-auto rounded-xl border border-line bg-surface">
               <table className="w-full min-w-[300px] border-separate border-spacing-0 text-sm">
                 <thead>
                   <tr>
@@ -234,11 +278,12 @@ export default async function ResultPage({ params }: { params: Promise<{ id: str
 
       <section className="flex flex-col gap-3">
         <h2 className="font-display text-[22px] font-bold">Question by question</h2>
-        <div className="overflow-x-auto rounded-xl border border-line bg-white">
+        <div className="overflow-x-auto rounded-xl border border-line bg-surface">
           <table className="w-full min-w-[720px] border-separate border-spacing-0 text-sm">
             <thead>
               <tr>
                 <th scope="col" className={th}>Q</th>
+                {practice ? <th scope="col" className={th}>Paper</th> : null}
                 <th scope="col" className={th}>Topic</th>
                 <th scope="col" className={th}>Your answer</th>
                 <th scope="col" className={th}>Correct</th>
@@ -248,16 +293,23 @@ export default async function ResultPage({ params }: { params: Promise<{ id: str
               </tr>
             </thead>
             <tbody>
-              {questions.map((q) => {
+              {questions.map((q, i) => {
                 const r = responses.get(q.id);
                 const picked = r?.selected_option ?? null;
                 const result = !picked ? "skipped" : r?.is_correct ? "correct" : "wrong";
                 return (
                   <tr key={q.id}>
                     <th scope="row" className={`${td} text-left font-display font-bold`}>
-                      {q.number}
+                      {practice ? i + 1 : q.number}
                       {r?.marked_for_review ? <span className="ml-1 text-xs font-semibold text-review">R</span> : null}
                     </th>
+                    {practice ? (
+                      <td className={`${td} font-semibold`}>
+                        <Link href={`/tests/${q.test_id}/review?q=${q.number}`}>
+                          {paperCode.get(q.test_id) ?? "–"} <span className="font-normal text-muted">Q{q.number}</span>
+                        </Link>
+                      </td>
+                    ) : null}
                     <td className={`${td} text-muted`}>{q.topic ?? "–"}</td>
                     <td className={`${td} font-semibold`}>{picked ?? <span className="text-muted">–</span>}</td>
                     <td className={`${td} font-semibold`}>

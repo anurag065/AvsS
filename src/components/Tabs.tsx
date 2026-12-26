@@ -3,30 +3,30 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useRef, type ReactNode } from "react";
 
-export type TabKey = "to-attempt" | "attempted";
+export type Tab<K extends string> = { key: K; label: string; count?: number };
 
-type Tab = { key: TabKey; label: string; count: number };
-
-type Props = {
-  tabs: Tab[];
-  initial: TabKey;
-  panels: Record<TabKey, ReactNode>;
+type Props<K extends string> = {
+  tabs: Tab<K>[];
+  initial: K;
+  panels: Record<K, ReactNode>;
+  label: string; // accessible name of the tab list
+  param?: string; // query parameter holding the selection, "tab" by default
 };
 
-// Two tabs with real tab semantics. The selection lives in the URL (?tab=) so back and refresh
-// keep it; the panels themselves are rendered by the server.
-export function LibraryTabs({ tabs, initial, panels }: Props) {
+// Tabs with real tab semantics. The selection lives in the URL (?tab=) so back and refresh keep it;
+// the panels themselves are rendered by the server.
+export function Tabs<K extends string>({ tabs, initial, panels, label, param = "tab" }: Props<K>) {
   const router = useRouter();
   const params = useSearchParams();
-  const buttons = useRef<Map<TabKey, HTMLButtonElement>>(new Map());
+  const buttons = useRef<Map<K, HTMLButtonElement>>(new Map());
 
   // The URL is the single source of truth, so back, refresh and links all agree.
-  const fromUrl = params.get("tab");
-  const selected: TabKey = fromUrl === "to-attempt" || fromUrl === "attempted" ? fromUrl : initial;
+  const fromUrl = params.get(param);
+  const selected: K = tabs.some((t) => t.key === fromUrl) ? (fromUrl as K) : initial;
 
-  function select(key: TabKey, focus = false) {
+  function select(key: K, focus = false) {
     const next = new URLSearchParams(params.toString());
-    next.set("tab", key);
+    next.set(param, key);
     router.push(`?${next.toString()}`, { scroll: false });
     if (focus) buttons.current.get(key)?.focus();
   }
@@ -45,7 +45,7 @@ export function LibraryTabs({ tabs, initial, panels }: Props) {
 
   return (
     <div className="flex flex-col gap-3.5">
-      <div role="tablist" aria-label="Your tests" className="flex flex-wrap gap-1 border-b border-line">
+      <div role="tablist" aria-label={label} className="flex flex-wrap gap-1 border-b border-line">
         {tabs.map((t, i) => {
           const active = t.key === selected;
           return (
@@ -67,7 +67,9 @@ export function LibraryTabs({ tabs, initial, panels }: Props) {
               }`}
             >
               {t.label}
-              <span className={`rounded-md px-1.5 text-xs ${active ? "bg-primary-soft text-primary" : "bg-field text-muted"}`}>{t.count}</span>
+              {t.count !== undefined ? (
+                <span className={`rounded-md px-1.5 text-xs ${active ? "bg-primary-soft text-primary" : "bg-field text-muted"}`}>{t.count}</span>
+              ) : null}
             </button>
           );
         })}

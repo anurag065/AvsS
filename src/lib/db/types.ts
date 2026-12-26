@@ -1,6 +1,6 @@
 export type TestStatus = "parsing" | "ready" | "needs_check" | "failed";
 export type AttemptStatus = "in_progress" | "submitted";
-export type AttemptMode = "full" | "wrong_only";
+export type AttemptMode = "full" | "wrong_only" | "practice";
 export type OptionKey = "a" | "b" | "c" | "d";
 export type Confidence = 100 | 75 | 50 | 0;
 
@@ -23,7 +23,7 @@ export type TestRow = {
 
 export type AttemptRow = {
   id: string;
-  test_id: string;
+  test_id: string | null; // null for a practice attempt (questions drawn across papers)
   user_id: string;
   attempt_no: number;
   mode: AttemptMode;
@@ -39,5 +39,5 @@ export type AttemptRow = {
   wrong_count: number | null;
   skipped_count: number | null;
   score: number | null;
-  question_ids: string[] | null; // wrong-only reattempts: the fixed subset of questions
+  question_ids: string[] | null; // wrong-only reattempts: the fixed subset; practice: the questions in play order
 };

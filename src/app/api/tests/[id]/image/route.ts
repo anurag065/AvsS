@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/session";
+import { openPracticeQuestionIds } from "@/lib/db/practice";
 import { imageBase } from "@/lib/parse/pipeline";
 import { signedUrl } from "@/lib/storage";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -30,6 +31,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       .limit(1)
       .maybeSingle();
     if (open) return NextResponse.json({ error: "Solutions are hidden while your attempt is open" }, { status: 403 });
+    // The same for a question that is inside the caller's open practice attempt.
+    const inPractice = await openPracticeQuestionIds(supabase, user.id);
+    if (inPractice.size) {
+      const { data: rows } = await supabase.from("questions").select("solution_images").eq("test_id", id).in("id", [...inPractice]);
+      const hidden = (rows ?? []).some((q) => (((q.solution_images as { path: string }[] | null) ?? [])).some((i) => i.path === path));
+      if (hidden) return NextResponse.json({ error: "Solutions are hidden while your practice is open" }, { status: 403 });
+    }
   }
   return NextResponse.redirect(await signedUrl(supabase, path, 3600));
 }

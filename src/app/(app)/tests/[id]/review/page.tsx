@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { QuestionCard, type ReviewQuestion } from "@/components/QuestionCard";
 import { requireUser } from "@/lib/auth/session";
 import { loadNotes } from "@/lib/db/notes";
+import { openPracticeQuestionIds } from "@/lib/db/practice";
 import type { OptionKey } from "@/lib/db/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -62,7 +63,10 @@ export default async function ReviewPage({
     .order("number");
   if (only && /^\d+$/.test(only)) query = query.eq("number", Number(only));
   const { data: rows } = await query;
-  const all = (rows ?? []) as ReviewQuestion[];
+  // Questions inside an open practice attempt keep their answers hidden until it is submitted (rule 7).
+  const inPractice = await openPracticeQuestionIds(supabase, user.id);
+  const all = ((rows ?? []) as ReviewQuestion[]).filter((q) => !inPractice.has(q.id));
+  const hiddenCount = (rows ?? []).length - all.length;
   const counts: Record<Filter, number> = { all: all.length, correct: 0, wrong: 0, skipped: 0 };
   if (latest) for (const q of all) counts[outcome(picks.get(q.id), q.correct_option)]++;
   const questions = latest && show !== "all" ? all.filter((q) => outcome(picks.get(q.id), q.correct_option) === show) : all;
@@ -83,7 +87,7 @@ export default async function ReviewPage({
           </p>
         </div>
         {latest ? (
-          <Link href={`/tests/${id}/attempts`} className="flex min-h-11 items-center rounded-lg border border-muted-2 bg-white px-4 text-[15px] font-semibold text-ink hover:text-ink">
+          <Link href={`/tests/${id}/attempts`} className="flex min-h-11 items-center rounded-lg border border-muted-2 bg-surface px-4 text-[15px] font-semibold text-ink hover:text-ink">
             All attempts
           </Link>
         ) : null}
@@ -99,7 +103,7 @@ export default async function ReviewPage({
                 href={f === "all" ? `/tests/${id}/review` : `/tests/${id}/review?show=${f}`}
                 aria-current={active ? "page" : undefined}
                 className={`flex min-h-10 items-center gap-2 rounded-lg border-2 px-4 text-[15px] font-semibold ${
-                  active ? "border-primary bg-primary-soft text-primary hover:text-primary" : "border-line bg-white text-ink hover:border-muted-2 hover:text-ink"
+                  active ? "border-primary bg-primary-soft text-primary hover:text-primary" : "border-line bg-surface text-ink hover:border-muted-2 hover:text-ink"
                 }`}
               >
                 {FILTER_LABEL[f]}
@@ -118,8 +122,14 @@ export default async function ReviewPage({
         </Link>
       ) : null}
 
+      {hiddenCount ? (
+        <div className="rounded-lg bg-primary-soft p-4 text-sm font-semibold text-primary">
+          {hiddenCount} question{hiddenCount === 1 ? " is" : "s are"} in your open practice and hidden until you submit it.
+        </div>
+      ) : null}
+
       {questions.length === 0 ? (
-        <div className="rounded-xl border border-line bg-white p-6 text-sm text-muted">
+        <div className="rounded-xl border border-line bg-surface p-6 text-sm text-muted">
           No {show === "all" ? "" : `${FILTER_LABEL[show].toLowerCase()} `}questions in your latest attempt.
         </div>
       ) : null}

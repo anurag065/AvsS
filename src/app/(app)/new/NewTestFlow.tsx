@@ -142,7 +142,7 @@ export function NewTestFlow({ coaching }: { coaching: { name: string; slug: stri
 
   return (
     <>
-      <div className="border-b border-line bg-white">
+      <div className="border-b border-line bg-surface">
         <div className="mx-auto flex max-w-[1160px] flex-wrap items-center gap-x-4 gap-y-2 px-6 py-3 text-sm font-semibold">
           <span className="text-correct">1 Coaching: {coaching.name}</span>
           <span className="text-muted-2">/</span>
@@ -182,7 +182,7 @@ export function NewTestFlow({ coaching }: { coaching: { name: string; slug: stri
           ) : null}
 
           {stage !== "pick" ? (
-            <div className="flex flex-col gap-3.5 rounded-xl border border-line bg-white p-5">
+            <div className="flex flex-col gap-3.5 rounded-xl border border-line bg-surface p-5">
               <div className="flex flex-wrap items-baseline gap-x-4 gap-y-2">
                 <span className="text-sm text-muted">Test code, read from the PDF</span>
                 {test ? (
@@ -253,7 +253,7 @@ export function NewTestFlow({ coaching }: { coaching: { name: string; slug: stri
           ) : null}
         </section>
 
-        <aside className="flex min-w-0 flex-[1_1_360px] flex-col gap-5.5 self-start rounded-[14px] border border-line bg-white p-6">
+        <aside className="flex min-w-0 flex-[1_1_360px] flex-col gap-5.5 self-start rounded-[14px] border border-line bg-surface p-6">
           <h2 className="font-display text-[22px] font-bold">Test settings</h2>
           <TestSettings
             key={test?.id ?? "none"}
@@ -290,7 +290,7 @@ function FileCard({
 }) {
   const meta = [pages ? `${pages} pages` : null, hint].filter(Boolean).join(" · ");
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-line bg-white p-4.5">
+    <div className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-4.5">
       <div className="text-[13px] font-semibold uppercase tracking-[0.06em] text-muted">{label}</div>
       {file ? (
         <>
@@ -301,7 +301,7 @@ function FileCard({
         <div className="text-sm text-muted">PDF, up to 50 MB</div>
       )}
       <label
-        className={`flex min-h-11 w-fit cursor-pointer items-center rounded-lg border border-line bg-white px-3.5 text-sm font-semibold ${
+        className={`flex min-h-11 w-fit cursor-pointer items-center rounded-lg border border-line bg-surface px-3.5 text-sm font-semibold ${
           disabled ? "pointer-events-none opacity-50" : "hover:bg-ground"
         }`}
       >

@@ -45,7 +45,7 @@ export function QuestionCard({ testId, question: q, pick, hasAttempt, note, eyeb
   const img = (i: StoredImage) => `/api/tests/${testId}/image?path=${encodeURIComponent(i.path)}`;
 
   return (
-    <article id={`q${q.number}`} className="flex min-w-0 flex-col gap-4 rounded-xl border border-line bg-white p-6 [overflow-wrap:anywhere]">
+    <article id={`q${q.number}`} className="flex min-w-0 flex-col gap-4 rounded-xl border border-line bg-surface p-6 [overflow-wrap:anywhere]">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {eyebrow}
         <h2 className="font-display text-[22px] font-bold">Q{q.number}</h2>
@@ -81,7 +81,7 @@ export function QuestionCard({ testId, question: q, pick, hasAttempt, note, eyeb
           if (!text) return null;
           const isCorrect = q.correct_option === k;
           const isPick = pick === k;
-          const cls = isCorrect ? "border-correct bg-correct-soft" : isPick ? "border-wrong bg-wrong-soft" : "border-line bg-white";
+          const cls = isCorrect ? "border-correct bg-correct-soft" : isPick ? "border-wrong bg-wrong-soft" : "border-line bg-surface";
           return (
             <li key={k} className={`flex items-start gap-3 rounded-lg border-2 px-4 py-2.5 text-[15px] leading-relaxed ${cls}`}>
               <span className="mt-0.5 flex h-6 w-6 flex-none items-center justify-center rounded-full bg-field font-display text-xs font-bold text-muted">{k}</span>

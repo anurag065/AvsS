@@ -21,12 +21,14 @@ export type LibraryTest = {
   attemptsCount: number; // submitted full attempts
   lastAttemptedAt: string | null;
   inProgress: { attemptId: string; attemptNo: number; remainingSeconds: number | null } | null;
+  difficulty: number | null; // how hard the paper felt to this user, 1-10
 };
 
 export type HomeData = {
   coachings: (Coaching & { testCount: number })[];
   tests: LibraryTest[];
   progress: { averageScore: number | null; testsAttempted: number; mistakesToRevise: number };
+  openPractice: { attemptId: string; count: number; remainingSeconds: number | null } | null;
 };
 
 type TestQueryRow = {
@@ -46,19 +48,20 @@ type AttemptQueryRow = {
   id: string;
   test_id: string;
   attempt_no: number;
-  mode: "full" | "wrong_only";
+  mode: "full" | "wrong_only" | "practice";
   status: "in_progress" | "submitted";
   score: number | string | null;
   wrong_count: number | null;
   submitted_at: string | null;
   timer_minutes: number | null;
   started_at: string;
+  question_ids: string[] | null;
 };
 
 export async function loadHome(userId: string): Promise<HomeData> {
   const supabase = await createClient();
 
-  const [coachingsRes, testsRes, attemptsRes] = await Promise.all([
+  const [coachingsRes, testsRes, attemptsRes, ratingsRes] = await Promise.all([
     supabase.from("coachings").select("id, name, slug").order("created_at"),
     supabase
       .from("tests")
@@ -68,10 +71,12 @@ export async function loadHome(userId: string): Promise<HomeData> {
       .order("created_at", { ascending: false }),
     supabase
       .from("attempts")
-      .select("id, test_id, attempt_no, mode, status, score, wrong_count, submitted_at, timer_minutes, started_at")
+      .select("id, test_id, attempt_no, mode, status, score, wrong_count, submitted_at, timer_minutes, started_at, question_ids")
       .eq("user_id", userId)
       .order("attempt_no", { ascending: false }),
+    supabase.from("test_ratings").select("test_id, difficulty").eq("user_id", userId),
   ]);
+  const difficulty = new Map((ratingsRes.data ?? []).map((r) => [r.test_id as string, Number(r.difficulty)]));
 
   const coachings = (coachingsRes.data ?? []) as Coaching[];
   const tests = (testsRes.data ?? []) as unknown as TestQueryRow[];
@@ -84,7 +89,13 @@ export async function loadHome(userId: string): Promise<HomeData> {
   const countByTest = new Map<string, number>();
   const lastByTest = new Map<string, string>();
   const inProgressByTest = new Map<string, AttemptQueryRow>();
+  let openPractice: HomeData["openPractice"] = null;
   for (const a of attempts) {
+    if (a.mode === "practice") {
+      // Practice attempts belong to no paper; only an open one matters here.
+      if (a.status === "in_progress" && !openPractice) openPractice = { attemptId: a.id, count: (a.question_ids ?? []).length, remainingSeconds: remainingSeconds(a) };
+      continue;
+    }
     if (a.status === "in_progress" && !inProgressByTest.has(a.test_id)) inProgressByTest.set(a.test_id, a);
     if (a.status !== "submitted") continue;
     if (a.submitted_at && (lastByTest.get(a.test_id) ?? "") < a.submitted_at) lastByTest.set(a.test_id, a.submitted_at);
@@ -150,8 +161,10 @@ export async function loadHome(userId: string): Promise<HomeData> {
         inProgress: open
           ? { attemptId: open.id, attemptNo: open.attempt_no, remainingSeconds: remainingSeconds(open) }
           : null,
+        difficulty: difficulty.get(t.id) ?? null,
       };
     }),
     progress: { averageScore, testsAttempted: latestByTest.size, mistakesToRevise },
+    openPractice,
   };
 }

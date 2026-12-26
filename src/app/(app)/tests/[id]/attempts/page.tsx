@@ -25,7 +25,7 @@ const CELL: Record<Cell, { cls: string; glyph: string; label: string }> = {
   correct: { cls: "bg-correct-soft text-correct", glyph: "✓", label: "correct" },
   wrong: { cls: "bg-wrong-soft text-wrong", glyph: "✕", label: "wrong" },
   skipped: { cls: "bg-field text-muted", glyph: "–", label: "skipped" },
-  na: { cls: "bg-white text-muted-3", glyph: "·", label: "not in this attempt" },
+  na: { cls: "bg-surface text-muted-3", glyph: "·", label: "not in this attempt" },
 };
 
 export default async function AttemptsPage({ params }: { params: Promise<{ id: string }> }) {
@@ -55,7 +55,7 @@ export default async function AttemptsPage({ params }: { params: Promise<{ id: s
           <p className="mt-2 text-base text-muted">Your attempts on this paper. Only you can see them.</p>
         </div>
         <div className="flex flex-wrap gap-2.5">
-          <Link href={`/tests/${id}/review`} className="flex min-h-11 items-center rounded-lg border border-muted-2 bg-white px-4 text-[15px] font-semibold text-ink hover:text-ink">
+          <Link href={`/tests/${id}/review`} className="flex min-h-11 items-center rounded-lg border border-muted-2 bg-surface px-4 text-[15px] font-semibold text-ink hover:text-ink">
             Review
           </Link>
           <Link href={`/tests/${id}/start`} className="flex min-h-11 items-center rounded-lg bg-primary px-5 text-[15px] font-bold text-white hover:bg-primary-deep hover:text-white">
@@ -71,18 +71,18 @@ export default async function AttemptsPage({ params }: { params: Promise<{ id: s
       ) : null}
 
       {attempts.length === 0 ? (
-        <div className="rounded-xl border border-line bg-white p-8 text-base text-muted">No finished attempts yet.</div>
+        <div className="rounded-xl border border-line bg-surface p-8 text-base text-muted">No finished attempts yet.</div>
       ) : (
         <>
           <div className="flex flex-wrap gap-6">
-            <section className="flex min-w-0 flex-[1_1_380px] flex-col gap-3 rounded-xl border border-line bg-white p-5">
+            <section className="flex min-w-0 flex-[1_1_380px] flex-col gap-3 rounded-xl border border-line bg-surface p-5">
               <h2 className="font-display text-[20px] font-bold">Score over attempts</h2>
               {points.length ? <ScoreLine points={points} /> : <p className="text-sm text-muted">No full attempt yet.</p>}
               <p className="text-xs text-muted">Full-paper attempts, as a share of the maximum marks.</p>
             </section>
             <section className="flex min-w-0 flex-[2_1_480px] flex-col gap-3">
               <h2 className="font-display text-[20px] font-bold">All attempts</h2>
-              <div className="overflow-x-auto rounded-xl border border-line bg-white">
+              <div className="overflow-x-auto rounded-xl border border-line bg-surface">
                 <table className="w-full min-w-[640px] border-separate border-spacing-0 text-sm">
                   <thead>
                     <tr>
@@ -147,11 +147,11 @@ export default async function AttemptsPage({ params }: { params: Promise<{ id: s
                   </li>
                 ))}
               </ul>
-              <div className="overflow-x-auto rounded-xl border border-line bg-white">
+              <div className="overflow-x-auto rounded-xl border border-line bg-surface">
                 <table className="border-separate border-spacing-0 text-sm">
                   <thead>
                     <tr>
-                      <th scope="col" className={`${th} sticky left-0 bg-white`}>Q</th>
+                      <th scope="col" className={`${th} sticky left-0 bg-surface`}>Q</th>
                       <th scope="col" className={th}>Topic</th>
                       {attempts.map((a) => (
                         <th key={a.id} scope="col" className={`${th} text-center`}>
@@ -167,7 +167,7 @@ export default async function AttemptsPage({ params }: { params: Promise<{ id: s
                       const flagged = alwaysWrong.includes(q.number);
                       return (
                         <tr key={q.id} className={flagged ? "bg-wrong-soft/40" : ""}>
-                          <th scope="row" className={`${td} sticky left-0 bg-white text-left font-display font-bold`}>
+                          <th scope="row" className={`${td} sticky left-0 bg-surface text-left font-display font-bold`}>
                             <Link href={`/tests/${id}/review?q=${q.number}`}>{q.number}</Link>
                           </th>
                           <td className={`${td} whitespace-nowrap text-muted`}>{q.topic ?? "–"}</td>

@@ -63,7 +63,7 @@ export default async function StartTestPage({ params }: { params: Promise<{ id: 
         ) : null}
 
         {flagged && flagged.length ? (
-          <div className="flex flex-col gap-2 rounded-xl border border-line bg-white p-5 text-sm">
+          <div className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-5 text-sm">
             <div className="font-semibold text-review">
               {flagged.length} question{flagged.length === 1 ? "" : "s"} need a check. They are scored with the stored answer until corrected.
             </div>
@@ -78,7 +78,7 @@ export default async function StartTestPage({ params }: { params: Promise<{ id: 
         ) : null}
       </section>
 
-      <aside className="flex min-w-0 flex-[1_1_360px] flex-col gap-5.5 self-start rounded-[14px] border border-line bg-white p-6">
+      <aside className="flex min-w-0 flex-[1_1_360px] flex-col gap-5.5 self-start rounded-[14px] border border-line bg-surface p-6">
         <h2 className="font-display text-[22px] font-bold">Test settings</h2>
         <StartPanel
           testId={test.id}

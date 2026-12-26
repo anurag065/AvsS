@@ -16,7 +16,9 @@ magic-link auth, private storage); Anthropic API (`claude-sonnet-5-6`) from serv
    with its cost in `tests.parse_progress.fallback`.
 3. Scoring and analytics are plain code.
 4. English only. From a bilingual PDF take only the English text.
-5. No comparison between the two users. Attempts, responses and notes are private to their owner.
+5. Responses, notes and question-level results are private to their owner. The one cross-user view
+   is the Compare tab in Analytics: both users' per-paper scores and attempt counts, nothing finer,
+   loaded on the server with the service role in `src/lib/db/compare.ts`.
 6. Only allow-listed emails (`ALLOWED_EMAILS`) can sign in.
 7. `correct_option` and `explanation` never reach the client while an attempt is in progress. The
    client reads `questions_safe`; full `questions` rows are read on the server with the service role.
@@ -44,14 +46,22 @@ magic-link auth, private storage); Anthropic API (`claude-sonnet-5-6`) from serv
   question grid), `/analytics`. Loaders live in `src/lib/db/{mistakes,history,analytics,notes}.ts`; charts
   are inline SVG in `src/components/charts.tsx`. A wrong-only reattempt stores its subset in
   `attempts.question_ids` (migration 06) and is excluded from latest/best/average figures.
+- Practice attempts (migration 07): `mode = 'practice'`, `test_id` null, the shuffled question ids in
+  `attempts.question_ids` in play order. Started from `/review` (`startPractice`), drawn from the user's
+  unrevised mistakes; numbered 1..n on screen. While one is open its questions' answers and solution
+  crops are hidden everywhere (`openPracticeQuestionIds`). Excluded from per-paper figures.
+- `test_ratings` (migration 07): how hard a paper felt, 1-10 per user and paper, asked on the result page.
 - Enabled coachings are a config map in `src/lib/coachings.ts`; the upload routes enforce it.
 - `questions_safe` must stay `security_invoker = off` (migration 03): Supabase forces it on for new views.
 - `samples/` — Forum IAS test 421101 PDFs used for the Phase 2 acceptance test (git-ignored).
 
 ## Conventions
 
-- Design tokens live in `src/app/globals.css` (`@theme`): ground, line, ink, muted, primary, review
-  (orange), correct (green), wrong (red). Headings and numbers use `font-display` (Space Grotesk).
+- Design tokens live in `src/app/globals.css` (`@theme`): ground, surface (cards), line, ink, muted,
+  primary, review (orange), correct (green), wrong (red). Headings and numbers use `font-display`
+  (Space Grotesk). Dark mode overrides the same tokens under `html[data-theme="dark"]`; use tokens, never
+  `bg-white`. `ink-muted` is for labels on an ink background. `ThemeToggle` sets `data-theme`
+  (inline script in `layout.tsx` applies the saved choice before paint).
 - Server components fetch data; client components only where interaction needs it.
 - Secrets (`ANTHROPIC_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`) are server-only.
   Never import `src/lib/supabase/admin.ts` from a client component.

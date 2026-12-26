@@ -41,7 +41,7 @@ function LockIcon() {
 function PickCoaching({ coachings }: { coachings: { id: string; name: string; slug: string }[] }) {
   return (
     <>
-      <div className="border-b border-line bg-white">
+      <div className="border-b border-line bg-surface">
         <div className="mx-auto flex max-w-[1160px] flex-wrap items-center gap-x-4 gap-y-2 px-6 py-3 text-sm font-semibold">
           <span className="text-primary">1 Coaching</span>
           <span className="text-muted-2">/</span>
@@ -70,7 +70,7 @@ function PickCoaching({ coachings }: { coachings: { id: string; name: string; sl
                 {enabled ? (
                   <Link
                     href={`/new?coaching=${encodeURIComponent(c.slug)}`}
-                    className="flex min-h-[112px] flex-col justify-between gap-3 rounded-xl border-2 border-primary bg-white p-5 text-ink hover:bg-primary-soft hover:text-ink"
+                    className="flex min-h-[112px] flex-col justify-between gap-3 rounded-xl border-2 border-primary bg-surface p-5 text-ink hover:bg-primary-soft hover:text-ink"
                   >
                     <span className="font-display text-xl font-bold">{c.name}</span>
                     <span className="text-sm font-semibold text-primary">Select →</span>

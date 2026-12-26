@@ -52,7 +52,7 @@ export function QuestionNote({ questionId, initialNote, initialRevisedAt }: Prop
           aria-pressed={Boolean(revisedAt)}
           onClick={toggleRevised}
           className={`flex min-h-9 items-center rounded-lg border px-3 text-sm font-semibold ${
-            revisedAt ? "border-correct bg-correct-soft text-correct" : "border-muted-2 bg-white text-ink hover:border-ink"
+            revisedAt ? "border-correct bg-correct-soft text-correct" : "border-muted-2 bg-surface text-ink hover:border-ink"
           }`}
         >
           {revisedAt ? "Revised ✓" : "Mark as revised"}
@@ -67,7 +67,7 @@ export function QuestionNote({ questionId, initialNote, initialRevisedAt }: Prop
         }}
         rows={2}
         placeholder="Why I got it wrong, what to remember…"
-        className="w-full rounded-lg border border-line bg-white px-3 py-2 text-[15px] leading-relaxed outline-none focus:border-primary focus:ring-2 focus:ring-primary-soft"
+        className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-[15px] leading-relaxed outline-none focus:border-primary focus:ring-2 focus:ring-primary-soft"
       />
     </div>
   );

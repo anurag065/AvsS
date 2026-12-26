@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { NavLinks } from "./NavLinks";
+import { ThemeToggle } from "./ThemeToggle";
 
 type Props = { displayName: string };
 
@@ -19,7 +20,7 @@ export function Wordmark() {
 export function AppHeader({ displayName }: Props) {
   const initial = displayName.trim().charAt(0).toUpperCase() || "?";
   return (
-    <header className="border-b border-line bg-white">
+    <header className="border-b border-line bg-surface">
       <div className="mx-auto flex max-w-[1160px] flex-wrap items-center gap-x-8 gap-y-3 px-6 py-3.5">
         <Wordmark />
         <NavLinks />
@@ -28,6 +29,7 @@ export function AppHeader({ displayName }: Props) {
             {initial}
           </span>
           {displayName}
+          <ThemeToggle className="ml-1" />
           <form action="/auth/signout" method="post">
             <button
               type="submit"

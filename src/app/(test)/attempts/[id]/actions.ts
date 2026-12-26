@@ -30,19 +30,24 @@ export async function saveResponse(input: SaveInput): Promise<{ ok: true } | { o
   const supabase = await createClient();
   const { data: attempt } = await supabase
     .from("attempts")
-    .select("id, status, test_id")
+    .select("id, status, test_id, mode, question_ids")
     .eq("id", input.attemptId)
     .maybeSingle();
   if (!attempt) return { ok: false, error: "Attempt not found" };
   if (attempt.status !== "in_progress") return { ok: false, error: "This attempt is already submitted" };
 
-  const { data: question } = await supabase
-    .from("questions_safe")
-    .select("id")
-    .eq("id", input.questionId)
-    .eq("test_id", attempt.test_id)
-    .maybeSingle();
-  if (!question) return { ok: false, error: "Question not in this test" };
+  if (attempt.mode === "practice") {
+    // Practice questions are the ids fixed when the attempt started, across papers.
+    if (!((attempt.question_ids as string[] | null) ?? []).includes(input.questionId)) return { ok: false, error: "Question not in this practice" };
+  } else {
+    const { data: question } = await supabase
+      .from("questions_safe")
+      .select("id")
+      .eq("id", input.questionId)
+      .eq("test_id", attempt.test_id)
+      .maybeSingle();
+    if (!question) return { ok: false, error: "Question not in this test" };
+  }
 
   const { data: existing } = await supabase
     .from("responses")

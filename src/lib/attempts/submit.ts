@@ -11,8 +11,11 @@ export async function submitAttempt(attemptId: string, userId: string): Promise<
   if (!attempt || attempt.user_id !== userId) return "not-found";
   if (attempt.status === "submitted") return "already";
 
+  // A practice attempt has no paper: its questions are the ids fixed when it started.
+  const practiceIds = (attempt.question_ids as string[] | null) ?? [];
+  const questionQuery = supabase.from("questions").select("id, correct_option, verified");
   const [{ data: questions }, { data: responses }] = await Promise.all([
-    supabase.from("questions").select("id, correct_option, verified").eq("test_id", attempt.test_id),
+    attempt.test_id ? questionQuery.eq("test_id", attempt.test_id) : questionQuery.in("id", practiceIds),
     supabase.from("responses").select("id, question_id, selected_option").eq("attempt_id", attemptId),
   ]);
   const byQuestion = new Map((responses ?? []).map((r) => [r.question_id as string, r]));
