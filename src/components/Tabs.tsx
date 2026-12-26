@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useRef, type ReactNode } from "react";
 
 export type Tab<K extends string> = { key: K; label: string; count?: number };
@@ -13,10 +13,10 @@ type Props<K extends string> = {
   param?: string; // query parameter holding the selection, "tab" by default
 };
 
-// Tabs with real tab semantics. The selection lives in the URL (?tab=) so back and refresh keep it;
-// the panels themselves are rendered by the server.
+// Tabs with real tab semantics. The selection lives in the URL (?tab=) so back and refresh keep it.
+// Every panel is already rendered by the server, so switching only touches the URL (pushState,
+// which the app router picks up) and never asks the server again.
 export function Tabs<K extends string>({ tabs, initial, panels, label, param = "tab" }: Props<K>) {
-  const router = useRouter();
   const params = useSearchParams();
   const buttons = useRef<Map<K, HTMLButtonElement>>(new Map());
 
@@ -27,7 +27,7 @@ export function Tabs<K extends string>({ tabs, initial, panels, label, param = "
   function select(key: K, focus = false) {
     const next = new URLSearchParams(params.toString());
     next.set(param, key);
-    router.push(`?${next.toString()}`, { scroll: false });
+    window.history.pushState(null, "", `?${next.toString()}`);
     if (focus) buttons.current.get(key)?.focus();
   }
 
