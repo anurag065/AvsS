@@ -1,10 +1,13 @@
 // Finishes building an unfinished paper from the command line: runs every pending batch and the
-// checks, exactly as the parse API route does. Usage: pnpm exec tsx scripts/build-test.ts <code>
+// checks, exactly as the parse API route does. With --rebuild every batch is run again from the
+// stored PDFs (question ids, and so attempts, are kept: rows are upserted by number).
+// Usage: pnpm exec tsx scripts/build-test.ts <code> [--rebuild]
 import { createClient } from "@supabase/supabase-js";
 import { runBatches } from "../src/lib/parse/pipeline";
 
 process.loadEnvFile(".env");
 const code = (process.argv[2] ?? "").trim();
+const rebuild = process.argv.includes("--rebuild");
 if (!code) {
   console.error("Usage: pnpm exec tsx scripts/build-test.ts <code>");
   process.exit(1);
@@ -19,6 +22,12 @@ async function main() {
     process.exit(1);
   }
   console.log(`${test.code}: status ${test.status}`);
+  if (rebuild) {
+    const { data: row } = await supabase.from("tests").select("parse_progress").eq("id", test.id).single();
+    const progress = { ...(row?.parse_progress as Record<string, unknown>), done: [], errors: {} };
+    await supabase.from("tests").update({ parse_progress: progress, status: "parsing" }).eq("id", test.id);
+    console.log("  rebuild: all parts marked pending");
+  }
   const t0 = Date.now();
   for (let guard = 0; guard < 20; guard++) {
     const r = await runBatches(supabase, test.id as string);

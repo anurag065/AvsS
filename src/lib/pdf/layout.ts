@@ -87,7 +87,12 @@ export function pageBands(pdf: PdfText, allLines: Map<number, Line[]>, edge = 8)
     for (const k of new Set(ls.slice(0, edge).map(key))) top.set(k, (top.get(k) ?? 0) + 1);
     for (const k of new Set(ls.slice(-edge).map(key))) bottom.set(k, (bottom.get(k) ?? 0) + 1);
   }
-  const isFurniture = (l: Line, m: Map<string, number>) => (pages.length >= 3 && (m.get(key(l)) ?? 0) >= need) || PAGE_NO_RE.test(l.text);
+  // Question content is never furniture, however often it opens or closes a page: a confidence
+  // row ends most pages, and a question's options can start one. Treating those as a footer or
+  // header cuts the other column's lines above or below them.
+  const isContent = (l: Line) => CONFIDENCE_RE.test(l.text) || OPTION_RE.test(l.text) || MARKER_RE.test(l.text);
+  const isFurniture = (l: Line, m: Map<string, number>) =>
+    !isContent(l) && ((pages.length >= 3 && (m.get(key(l)) ?? 0) >= need) || PAGE_NO_RE.test(l.text));
   for (const pg of pages) {
     const ls = (allLines.get(pg.number) ?? []).slice().sort((a, b) => a.y - b.y);
     let headerBottom = 0;
