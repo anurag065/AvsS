@@ -47,3 +47,4 @@ next-env.d.ts
 samples/*.pdf
 scripts/.parse-probe-output.json
 samples/review-shots/
+.env.local
