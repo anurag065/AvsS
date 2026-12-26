@@ -355,6 +355,8 @@ export function solutionLayout(doc: Doc): SolutionEntry[] {
         sourceLines.push(l.text);
       }
     }
+    // "Source:" printed alone on its line, with the references underneath: take the first of them.
+    if (source === null && sourceLines.length > 1) source = sourceLines.slice(1).map((l) => l.trim()).find(Boolean) ?? null;
     const cropLines = ansAt >= 0 ? span.slice(ansAt) : span;
     entries.push({
       number,
