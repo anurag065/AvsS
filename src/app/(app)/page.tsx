@@ -2,9 +2,11 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { requireUser } from "@/lib/auth/session";
 import { isCoachingEnabled } from "@/lib/coachings";
+import { BuildResume } from "@/components/BuildResume";
 import { SearchBox } from "@/components/SearchBox";
 import { Tabs } from "@/components/Tabs";
 import { loadHome, type LibraryTest } from "@/lib/db/home";
+import { discardUnfinishedTest } from "./tests/actions";
 
 type TabKey = "to-attempt" | "attempted";
 
@@ -48,6 +50,7 @@ export default async function HomePage({
     ? byCoaching.filter((t) => [t.code, t.title ?? "", t.subject ?? ""].some((s) => s.toLowerCase().includes(query)))
     : byCoaching;
 
+  const building = visible.filter((t) => t.build);
   const toAttempt = visible
     .filter((t) => (t.status === "ready" || t.status === "needs_check") && !t.latest)
     .sort((a, b) => Number(Boolean(b.inProgress)) - Number(Boolean(a.inProgress)) || b.createdAt.localeCompare(a.createdAt));
@@ -134,6 +137,8 @@ export default async function HomePage({
           </nav>
         ) : null}
 
+        {building.length ? <BuildingList tests={building} /> : null}
+
         <Suspense fallback={null}>
           <Tabs<TabKey>
             label="Your tests"
@@ -161,6 +166,40 @@ function TitleCell({ test }: { test: LibraryTest }) {
       <div className="mt-0.5 text-sm text-muted">{meta}</div>
       {test.status === "needs_check" ? <div className="mt-1 text-xs font-semibold text-review">Some questions need a check</div> : null}
     </div>
+  );
+}
+
+// Papers whose build stopped half way. They are not attemptable until every part is built and
+// checked; finish them here or throw them away.
+function BuildingList({ tests }: { tests: LibraryTest[] }) {
+  return (
+    <section aria-label="Papers being built" className="flex flex-col gap-3 rounded-xl border border-review/40 bg-surface p-5">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h2 className="font-display text-[20px] font-bold">Being built</h2>
+        <span className="text-sm text-muted">A paper opens only once all of it is built and checked.</span>
+      </div>
+      <ul className="flex flex-col divide-y divide-line-soft">
+        {tests.map((t) => (
+          <li key={t.id} className="flex flex-wrap items-center gap-x-6 gap-y-3 py-3">
+            <div className="font-display text-lg font-bold">{t.code}</div>
+            <div className="min-w-0 flex-grow">
+              <div className="font-semibold">{t.title ?? `Test ${t.code}`}</div>
+              <div className="mt-0.5 text-sm text-muted">
+                {t.coachingName} · {t.build!.done} of {t.build!.total} parts built
+                {t.build!.error ? <span className="text-wrong"> · stopped: {t.build!.error}</span> : null}
+              </div>
+            </div>
+            <BuildResume testId={t.id} done={t.build!.done} total={t.build!.total} />
+            <form action={discardUnfinishedTest}>
+              <input type="hidden" name="testId" value={t.id} />
+              <button type="submit" className="flex min-h-11 items-center rounded-lg border border-muted-2 bg-surface px-4 text-[15px] font-semibold text-wrong hover:border-wrong">
+                Discard
+              </button>
+            </form>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

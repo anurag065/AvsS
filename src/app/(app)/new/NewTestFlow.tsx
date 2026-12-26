@@ -99,23 +99,28 @@ export function NewTestFlow({ coaching }: { coaching: { name: string; slug: stri
       let done = current?.batches.done ?? det.test.batches.done;
       for (let i = 0; i < done; i++) setStep(i, { state: "done" });
 
+      // The server builds every remaining batch in one request and runs the checks after the last;
+      // it only comes back early when its time budget runs out, in which case we ask again.
+      let v: VerifySummary | null = null;
       while (done < total) {
         if (cancelled.current) return;
-        setStep(done, { state: "working" });
-        const r = await post<{ complete: boolean; batchIndex: number | null; done: number; error?: string }>(
+        for (let i = done; i < total; i++) setStep(i, { state: "working" });
+        const r = await post<{ complete: boolean; batchIndex: number | null; done: number; error?: string; verify?: VerifySummary }>(
           `/api/tests/${det.test.id}/parse`,
         );
-        if (r.error) {
-          setStep(done, { state: "failed", label: `${initial[done].label} — ${r.error}` });
-          throw new Error(`Batch ${done + 1} failed: ${r.error}. Click "Try again" to resume from this batch.`);
-        }
         for (let i = 0; i < r.done; i++) setStep(i, { state: "done" });
+        for (let i = r.done; i < total; i++) setStep(i, { state: "waiting" });
+        if (r.error) {
+          setStep(r.done, { state: "failed", label: `${initial[r.done].label} — ${r.error}` });
+          throw new Error(`Questions ${r.done * 10 + 1} onwards could not be built: ${r.error}. Click "Try again" to resume from there.`);
+        }
         done = r.done;
+        if (r.complete && r.verify) v = r.verify;
       }
 
       setStage("verifying");
       setStep(total, { state: "working" });
-      const v = await post<VerifySummary>(`/api/tests/${det.test.id}/verify`);
+      if (!v) v = await post<VerifySummary>(`/api/tests/${det.test.id}/verify`);
       setStep(total, { state: v.status === "ready" ? "done" : "failed" });
       setVerify(v);
       setTest({ ...det.test, status: v.status, batches: { ...det.test.batches, done: total } });

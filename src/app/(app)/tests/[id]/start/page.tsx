@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { BuildResume } from "@/components/BuildResume";
 import { requireUser } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
+import { discardUnfinishedTest } from "../../actions";
 import { StartPanel } from "./StartPanel";
 
 export const metadata: Metadata = { title: "Set up test" };
@@ -13,7 +15,7 @@ export default async function StartTestPage({ params }: { params: Promise<{ id: 
   const supabase = await createClient();
   const { data: test } = await supabase
     .from("tests")
-    .select("id, code, title, subject, total_questions, default_minutes, marks_correct, marks_wrong, status, coachings(name)")
+    .select("id, code, title, subject, total_questions, default_minutes, marks_correct, marks_wrong, status, parse_progress, coachings(name)")
     .eq("id", id)
     .maybeSingle();
   if (!test) notFound();
@@ -25,6 +27,9 @@ export default async function StartTestPage({ params }: { params: Promise<{ id: 
     .eq("verified", false)
     .order("number");
   const coaching = (test.coachings as unknown as { name: string } | null)?.name ?? "";
+  const unfinished = test.status === "parsing" || test.status === "failed";
+  const progress = (test.parse_progress as { batches?: unknown[]; done?: number[]; errors?: Record<string, string> } | null) ?? null;
+  const build = { done: progress?.done?.length ?? 0, total: progress?.batches?.length ?? 0, error: Object.values(progress?.errors ?? {})[0] ?? null };
 
   // Offer a wrong-only reattempt when the user's latest finished full attempt has wrong answers (own data only).
   const { data: latestFull } = await supabase
@@ -56,9 +61,21 @@ export default async function StartTestPage({ params }: { params: Promise<{ id: 
           </p>
         </div>
 
-        {test.status === "parsing" ? (
-          <div className="rounded-lg bg-primary-soft p-4 text-sm font-semibold text-primary">
-            This paper is still being built. <Link href="/new">Upload the PDFs again</Link> to resume.
+        {unfinished ? (
+          <div className="flex flex-col gap-3 rounded-xl border border-review/40 bg-surface p-5">
+            <div className="text-sm font-semibold">
+              This paper is not finished: {build.done} of {build.total} parts built. It opens only once all of it is built and checked.
+              {build.error ? <span className="text-wrong"> Last run stopped: {build.error}</span> : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <BuildResume testId={test.id} done={build.done} total={build.total} />
+              <form action={discardUnfinishedTest}>
+                <input type="hidden" name="testId" value={test.id} />
+                <button type="submit" className="flex min-h-11 items-center rounded-lg border border-muted-2 bg-surface px-4 text-[15px] font-semibold text-wrong hover:border-wrong">
+                  Discard
+                </button>
+              </form>
+            </div>
           </div>
         ) : null}
 
@@ -87,7 +104,7 @@ export default async function StartTestPage({ params }: { params: Promise<{ id: 
           marksWrong={Number(test.marks_wrong)}
           totalQuestions={test.total_questions}
           wrongOnly={wrongOnly}
-          disabled={test.status === "parsing" || test.status === "failed"}
+          disabled={unfinished}
         />
       </aside>
     </main>

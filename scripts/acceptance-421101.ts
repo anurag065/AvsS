@@ -5,7 +5,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { claudeCallCount } from "../src/lib/parse/claude";
-import { detectAndRegister, imageBase, runNextBatch, verifyTest } from "../src/lib/parse/pipeline";
+import { detectAndRegister, imageBase, runBatches } from "../src/lib/parse/pipeline";
 import { removeObjects, uploadBytes } from "../src/lib/storage";
 
 process.loadEnvFile(".env");
@@ -74,14 +74,13 @@ async function main() {
   const det1 = await detectAndRegister(supabase, { coachingSlug: "forum-ias", ...up1, userId: null });
   console.log(`detect: code=${det1.test.code} existing=${det1.existing} needsParsing=${det1.needsParsing}`);
   if (det1.needsParsing) {
-    for (;;) {
-      const t = Date.now();
-      const r = await runNextBatch(supabase, det1.test.id);
-      console.log(`batch ${r.batchIndex}: done ${r.done}/${r.total} saved=${r.questionsSaved} in ${((Date.now() - t) / 1000).toFixed(1)}s${r.error ? ` error=${r.error}` : ""}`);
-      if (r.error) throw new Error(r.error);
-      if (r.complete) break;
-    }
-    const v = await verifyTest(supabase, det1.test.id);
+    // Same call as the parse API route: every batch in one go, checks after the last.
+    const t = Date.now();
+    const r = await runBatches(supabase, det1.test.id);
+    console.log(`build: done ${r.done}/${r.total} saved=${r.questionsSaved} complete=${r.complete} in ${((Date.now() - t) / 1000).toFixed(1)}s${r.error ? ` error=${r.error}` : ""}`);
+    if (r.error) throw new Error(r.error);
+    if (!r.complete || !r.verify) throw new Error("build did not finish in one run");
+    const v = r.verify;
     console.log(`verify: status=${v.status} verified=${v.verified}/${v.total} solutionImages=${v.solutionImages} questionImages=${v.questionImages}`);
     for (const f of v.failed) console.log(`  Q${f.number}: ${f.errors.join("; ")}`);
   }

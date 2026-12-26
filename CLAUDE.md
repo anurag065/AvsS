@@ -40,6 +40,10 @@ magic-link auth, private storage); Anthropic API (`claude-sonnet-5-6`) from serv
 - `src/lib/db/attempt.ts` loads an attempt under RLS from `questions_safe`; `src/lib/attempts/submit.ts`
   scores it with the service role. `/api/tests/[id]/image` serves crops; solution crops are refused
   while the caller has an open attempt. `/tests/[id]/review` shows the solution images.
+- `/api/tests/[id]/parse` runs every pending batch in one request (`runBatches`, ~230 s budget) and the
+  checks after the last, so a paper goes from `parsing` straight to `ready`/`needs_check`. A paper is
+  never attemptable half built: Home lists unfinished ones under "Being built" with Finish (`BuildResume`)
+  and Discard (`discardTest`: row, PDFs and crops). `pnpm exec tsx scripts/delete-test.ts <code>` does the same.
 - `pnpm parse-probe` runs the parser on `samples/` without a database and writes crops to a folder.
 - Phase 4 pages, all over the user's own data: `/review` (Mistakes: wrong in the latest full attempt per
   paper, with private notes and a revised flag in `question_notes`), `/tests/[id]/attempts` (history and

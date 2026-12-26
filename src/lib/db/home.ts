@@ -22,6 +22,7 @@ export type LibraryTest = {
   lastAttemptedAt: string | null;
   inProgress: { attemptId: string; attemptNo: number; remainingSeconds: number | null } | null;
   difficulty: number | null; // how hard the paper felt to this user, 1-10
+  build: { done: number; total: number; error: string | null } | null; // while the paper is still being built
 };
 
 export type HomeData = {
@@ -42,6 +43,7 @@ type TestQueryRow = {
   created_by: string | null;
   created_at: string;
   profiles: { display_name: string } | null;
+  parse_progress: { batches?: unknown[]; done?: number[]; errors?: Record<string, string> } | null;
 };
 
 type AttemptQueryRow = {
@@ -66,7 +68,7 @@ export async function loadHome(userId: string): Promise<HomeData> {
     supabase
       .from("tests")
       .select(
-        "id, coaching_id, code, title, subject, total_questions, status, created_by, created_at, profiles:created_by(display_name)",
+        "id, coaching_id, code, title, subject, total_questions, status, created_by, created_at, parse_progress, profiles:created_by(display_name)",
       )
       .order("created_at", { ascending: false }),
     supabase
@@ -162,6 +164,14 @@ export async function loadHome(userId: string): Promise<HomeData> {
           ? { attemptId: open.id, attemptNo: open.attempt_no, remainingSeconds: remainingSeconds(open) }
           : null,
         difficulty: difficulty.get(t.id) ?? null,
+        build:
+          t.status === "parsing" || t.status === "failed"
+            ? {
+                done: t.parse_progress?.done?.length ?? 0,
+                total: t.parse_progress?.batches?.length ?? 0,
+                error: Object.values(t.parse_progress?.errors ?? {})[0] ?? null,
+              }
+            : null,
       };
     }),
     progress: { averageScore, testsAttempted: latestByTest.size, mistakesToRevise },

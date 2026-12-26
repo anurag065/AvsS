@@ -3,7 +3,7 @@
 // Claude is never asked for text. A positions-only Claude fallback exists behind PARSER_FALLBACK.
 // Takes a service-role Supabase client so the same code runs from API routes and scripts.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { downloadBytes, moveObject, removeObjects, uploadBytes } from "@/lib/storage";
+import { downloadBytes, moveObject, removeObjects, removePrefix, uploadBytes } from "@/lib/storage";
 import { detectMinutes, detectTestCode, detectTitle, subjectFromText } from "@/lib/pdf/analyze";
 import {
   buildDoc,
@@ -269,74 +269,149 @@ async function cropAndStore(
   return out;
 }
 
-export async function runNextBatch(supabase: SupabaseClient, testId: string): Promise<BatchResult> {
-  const test = await loadTest(supabase, testId);
-  const progress = test.parse_progress;
-  if (!progress || !test.sol_pdf_path || !test.qp_pdf_path) throw new Error("Test has no parse plan");
-  const pending = progress.batches.find((b) => !progress.done.includes(b.index));
-  const total = progress.batches.length;
-  if (!pending) return { complete: true, batchIndex: null, done: total, total, questionsSaved: 0 };
+type BatchContext = {
+  test: TestRecord;
+  qp: PdfText;
+  sol: PdfText;
+  qpEntries: Map<number, QuestionEntry>;
+  solEntries: Map<number, SolutionEntry>;
+  locatedQp: Map<number, LocatedQuestion>;
+  locatedSol: Map<number, LocatedQuestion>;
+  qr: PageRenderer;
+  sr: PageRenderer;
+};
 
-  try {
-    const [qpBytes, solBytes] = await Promise.all([
-      downloadBytes(supabase, test.qp_pdf_path),
-      downloadBytes(supabase, test.sol_pdf_path),
-    ]);
-    const [qp, sol] = await Promise.all([extractText(qpBytes), extractText(solBytes)]);
-    const qpEntries = new Map<number, QuestionEntry>();
-    const solEntries = new Map<number, SolutionEntry>();
-    if (progress.textLayer.qp) for (const q of questionLayout(buildDoc(qp))) qpEntries.set(q.number, q);
-    if (progress.textLayer.sol) for (const s of solutionLayout(buildDoc(sol))) solEntries.set(s.number, s);
-    const locatedQp = new Map((progress.located?.qp ?? []).map((q) => [q.number, q]));
-    const locatedSol = new Map((progress.located?.sol ?? []).map((q) => [q.number, q]));
+// Downloads both PDFs and reads their text layers once for a run of batches.
+async function openBatchContext(supabase: SupabaseClient, test: TestRecord): Promise<BatchContext> {
+  const progress = test.parse_progress!;
+  const [qpBytes, solBytes] = await Promise.all([downloadBytes(supabase, test.qp_pdf_path!), downloadBytes(supabase, test.sol_pdf_path!)]);
+  const [qp, sol] = await Promise.all([extractText(qpBytes), extractText(solBytes)]);
+  const qpEntries = new Map<number, QuestionEntry>();
+  const solEntries = new Map<number, SolutionEntry>();
+  if (progress.textLayer.qp) for (const q of questionLayout(buildDoc(qp))) qpEntries.set(q.number, q);
+  if (progress.textLayer.sol) for (const e of solutionLayout(buildDoc(sol))) solEntries.set(e.number, e);
+  return {
+    test,
+    qp,
+    sol,
+    qpEntries,
+    solEntries,
+    locatedQp: new Map((progress.located?.qp ?? []).map((q) => [q.number, q])),
+    locatedSol: new Map((progress.located?.sol ?? []).map((q) => [q.number, q])),
+    qr: new PageRenderer(qpBytes),
+    sr: new PageRenderer(solBytes),
+  };
+}
 
-    const base = imageBase(test);
-    const qr = new PageRenderer(qpBytes);
-    const sr = new PageRenderer(solBytes);
-    const rows = [];
-    try {
-      for (let n = pending.from; n <= pending.to; n++) {
-        const q = qpEntries.get(n);
-        const s = solEntries.get(n);
-        const qRects = q?.crops.length ? q.crops : rectsFromLocated(locatedQp.get(n), qp);
-        const sRects = s?.crops.length ? s.crops : rectsFromLocated(locatedSol.get(n), sol);
-        const questionImage = await cropAndStore(supabase, qr, qRects, (k) => `${base}/questions/q${n}-${k}.webp`);
-        const solutionImages = await cropAndStore(supabase, sr, sRects, (k) => `${base}/solutions/q${n}-${k}.webp`);
-        rows.push({
-          test_id: testId,
-          number: n,
-          body: q?.body ?? "",
-          options: q?.options ?? { a: null, b: null, c: null, d: null },
-          correct_option: s?.answer ?? null,
-          explanation: null,
-          subject: s?.subject ?? null,
-          topic: s?.topic ?? null,
-          source: s?.source ?? null,
-          sources: s?.sources ?? null,
-          sol_page: s?.ansPage ?? s?.page ?? solutionImages[0]?.page ?? null,
-          figures: null,
-          solution_images: solutionImages.length ? solutionImages : null,
-          question_image: questionImage.length ? questionImage : null,
-          verified: false,
-          verify_errors: null,
-        });
-      }
-    } finally {
-      await Promise.all([qr.close(), sr.close()]);
-    }
-    const { error } = await supabase.from("questions").upsert(rows, { onConflict: "test_id,number" });
-    if (error) throw new Error(`Could not save questions: ${error.message}`);
-
-    const next: ParseProgress = { ...progress, done: [...progress.done, pending.index].sort((a, b) => a - b) };
-    delete next.errors[String(pending.index)];
-    await supabase.from("tests").update({ parse_progress: next }).eq("id", testId);
-    return { complete: next.done.length === total, batchIndex: pending.index, done: next.done.length, total, questionsSaved: rows.length };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    const next: ParseProgress = { ...progress, errors: { ...progress.errors, [pending.index]: message } };
-    await supabase.from("tests").update({ parse_progress: next }).eq("id", testId);
-    return { complete: false, batchIndex: pending.index, done: progress.done.length, total, questionsSaved: 0, error: message };
+// Builds the questions of one batch: text and options from the paper, answer and tags from the
+// key, image crops of both. Rows are upserted, so a retried batch overwrites itself.
+async function processBatch(supabase: SupabaseClient, ctx: BatchContext, pending: Batch): Promise<number> {
+  const testId = ctx.test.id;
+  const base = imageBase(ctx.test);
+  const rows = [];
+  for (let n = pending.from; n <= pending.to; n++) {
+    const q = ctx.qpEntries.get(n);
+    const e = ctx.solEntries.get(n);
+    const qRects = q?.crops.length ? q.crops : rectsFromLocated(ctx.locatedQp.get(n), ctx.qp);
+    const sRects = e?.crops.length ? e.crops : rectsFromLocated(ctx.locatedSol.get(n), ctx.sol);
+    const questionImage = await cropAndStore(supabase, ctx.qr, qRects, (k) => `${base}/questions/q${n}-${k}.webp`);
+    const solutionImages = await cropAndStore(supabase, ctx.sr, sRects, (k) => `${base}/solutions/q${n}-${k}.webp`);
+    rows.push({
+      test_id: testId,
+      number: n,
+      body: q?.body ?? "",
+      options: q?.options ?? { a: null, b: null, c: null, d: null },
+      correct_option: e?.answer ?? null,
+      explanation: null,
+      subject: e?.subject ?? null,
+      topic: e?.topic ?? null,
+      source: e?.source ?? null,
+      sources: e?.sources ?? null,
+      sol_page: e?.ansPage ?? e?.page ?? solutionImages[0]?.page ?? null,
+      figures: null,
+      solution_images: solutionImages.length ? solutionImages : null,
+      question_image: questionImage.length ? questionImage : null,
+      verified: false,
+      verify_errors: null,
+    });
   }
+  const { error } = await supabase.from("questions").upsert(rows, { onConflict: "test_id,number" });
+  if (error) throw new Error(`Could not save questions: ${error.message}`);
+  return rows.length;
+}
+
+export type RunResult = BatchResult & { verify?: VerifySummary };
+
+// Runs pending batches one after another until the paper is complete, a batch fails, or the time
+// budget is used up (the caller then calls again). When the last batch lands the checks run too,
+// so a paper goes from "parsing" straight to "ready" or "needs_check" with nothing in between.
+export async function runBatches(
+  supabase: SupabaseClient,
+  testId: string,
+  opts: { budgetMs?: number; maxBatches?: number } = {},
+): Promise<RunResult> {
+  const budgetMs = opts.budgetMs ?? 4 * 60 * 1000;
+  const maxBatches = opts.maxBatches ?? Infinity;
+  const startedAt = Date.now();
+  const test = await loadTest(supabase, testId);
+  let progress = test.parse_progress;
+  if (!progress || !test.sol_pdf_path || !test.qp_pdf_path) throw new Error("Test has no parse plan");
+  const total = progress.batches.length;
+  const nextPending = () => progress!.batches.find((b) => !progress!.done.includes(b.index));
+
+  let pending = nextPending();
+  if (!pending) {
+    const verify = test.status === "parsing" ? await verifyTest(supabase, testId) : undefined;
+    return { complete: true, batchIndex: null, done: total, total, questionsSaved: 0, verify };
+  }
+
+  let ctx: BatchContext | null = null;
+  let saved = 0;
+  let ran = 0;
+  let lastIndex: number | null = null;
+  try {
+    ctx = await openBatchContext(supabase, test);
+    while (pending && ran < maxBatches) {
+      lastIndex = pending.index;
+      try {
+        saved += await processBatch(supabase, ctx, pending);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        progress = { ...progress, errors: { ...progress.errors, [pending.index]: message } };
+        await supabase.from("tests").update({ parse_progress: progress }).eq("id", testId);
+        return { complete: false, batchIndex: pending.index, done: progress.done.length, total, questionsSaved: saved, error: message };
+      }
+      progress = { ...progress, done: [...progress.done, pending.index].sort((a, b) => a - b) };
+      delete progress.errors[String(pending.index)];
+      await supabase.from("tests").update({ parse_progress: progress }).eq("id", testId);
+      ran++;
+      pending = nextPending();
+      if (pending && Date.now() - startedAt > budgetMs) break;
+    }
+  } finally {
+    if (ctx) await Promise.all([ctx.qr.close(), ctx.sr.close()]);
+  }
+
+  const complete = progress.done.length === total;
+  const verify = complete ? await verifyTest(supabase, testId) : undefined;
+  return { complete, batchIndex: lastIndex, done: progress.done.length, total, questionsSaved: saved, verify };
+}
+
+// One batch only; kept for scripts that step through a paper.
+export function runNextBatch(supabase: SupabaseClient, testId: string): Promise<RunResult> {
+  return runBatches(supabase, testId, { maxBatches: 1 });
+}
+
+// Removes a paper that was never finished: its questions (by cascade), its PDFs and every crop.
+// Only papers still parsing or failed may be discarded; a finished paper is kept with its attempts.
+export async function discardTest(supabase: SupabaseClient, testId: string): Promise<{ code: string; objects: number }> {
+  const test = await loadTest(supabase, testId);
+  if (test.status !== "parsing" && test.status !== "failed") throw new Error("Only an unfinished paper can be discarded");
+  const base = imageBase(test);
+  const objects = base ? await removePrefix(supabase, base) : 0;
+  const { error } = await supabase.from("tests").delete().eq("id", testId);
+  if (error) throw new Error(`Could not delete the paper: ${error.message}`);
+  return { code: test.code, objects };
 }
 
 // ---- step 3: checks ------------------------------------------------------------------------------
