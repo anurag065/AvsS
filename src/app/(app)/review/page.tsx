@@ -69,30 +69,26 @@ export default async function MistakesPage({
 
   return (
     <main className="mx-auto flex w-full max-w-[900px] min-w-0 flex-col gap-6 px-6 pb-14 pt-9">
-      <div>
-        <h1 className="font-display text-[34px] font-bold leading-[1.15]">Mistakes</h1>
-        <p className="mt-2 text-base text-muted">
-          Every question you got wrong in your latest attempt of each paper, in one place. Mark one as revised once you have understood it, or
-          practise them again as a short shuffled test.
-        </p>
-        <p className="mt-1 text-sm text-muted">
-          {totalWrong - totalRevised} to revise · {totalRevised} revised
-          {hiddenNotes.length ? ` · ${hiddenNotes.join(" · ")}` : ""}
-        </p>
-      </div>
-
-      {practice.open ? (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-primary-soft p-4 text-sm font-semibold text-primary">
-          <span>
-            Practice {practice.open.attemptNo} is in progress: {practice.open.count} questions, {timeLeft(practice.open.remainingSeconds)}.
-          </span>
-          <Link href={`/attempts/${practice.open.attemptId}`} className="flex min-h-10 items-center rounded-lg bg-primary px-4 text-white hover:bg-primary-deep hover:text-white">
-            Continue practice
-          </Link>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-[34px] font-bold leading-[1.15]">Mistakes</h1>
+          <p className="mt-2 text-base text-muted">
+            Every question you got wrong in your latest attempt of each paper, in one place. Mark one as revised once you have understood it, or
+            practise them again as a short shuffled test.
+          </p>
+          <p className="mt-1 text-sm text-muted">
+            {totalWrong - totalRevised} to revise · {totalRevised} revised
+            {hiddenNotes.length ? ` · ${hiddenNotes.join(" · ")}` : ""}
+          </p>
         </div>
-      ) : shown > 0 ? (
-        <PracticePanel pool={shown} paper={paper ?? null} topic={topic ?? null} includeRevised={showRevised} />
-      ) : null}
+        {practice.open ? (
+          <Link href={`/attempts/${practice.open.attemptId}`} className="flex min-h-11 items-center rounded-lg bg-primary px-5 text-[15px] font-bold text-white hover:bg-primary-deep hover:text-white">
+            Continue practice · {practice.open.count} questions, {timeLeft(practice.open.remainingSeconds)}
+          </Link>
+        ) : shown > 0 ? (
+          <PracticePanel pool={shown} paper={paper ?? null} topic={topic ?? null} includeRevised={showRevised} />
+        ) : null}
+      </div>
 
       {groups.length ? (
         <div className="flex flex-col gap-3">

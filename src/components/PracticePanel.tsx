@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { startPractice } from "@/app/(app)/review/actions";
 
 type Props = {
@@ -13,8 +13,10 @@ type Props = {
 const QUICK = [10, 20, 30, 50];
 const MIN_PER_QUESTION = 1.2;
 
-// Starts a practice attempt from the mistakes on screen: pick how many, they come shuffled.
+// A button that opens a small dialog to start a practice attempt from the mistakes on screen:
+// pick how many, they come shuffled.
 export function PracticePanel({ pool, paper, topic, includeRevised }: Props) {
+  const [open, setOpen] = useState(false);
   const [count, setCount] = useState(String(Math.min(20, pool)));
   const [timed, setTimed] = useState(true);
   const [minutes, setMinutes] = useState(String(Math.ceil(Math.min(20, pool) * MIN_PER_QUESTION)));
@@ -23,6 +25,15 @@ export function PracticePanel({ pool, paper, topic, includeRevised }: Props) {
   const [confidence, setConfidence] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
 
   const n = Math.min(pool, Math.max(1, Math.round(Number(count)) || 0));
   const c = Number(correct);
@@ -54,16 +65,28 @@ export function PracticePanel({ pool, paper, topic, includeRevised }: Props) {
   const chip = (sel: boolean) =>
     `min-h-10 rounded-lg border-2 px-3.5 text-sm font-semibold ${sel ? "border-primary bg-primary-soft text-primary" : "border-line bg-surface text-ink hover:border-muted-2"}`;
 
+  const primary = "flex min-h-11 items-center justify-center rounded-lg bg-primary px-5 text-[15px] font-bold text-white hover:bg-primary-deep disabled:cursor-not-allowed disabled:opacity-50";
+  const ghost = "flex min-h-11 items-center justify-center rounded-lg border border-muted-2 bg-surface px-4 text-[15px] font-semibold text-ink hover:border-ink";
+
+  if (!open) {
+    return (
+      <button type="button" id="practice" onClick={() => setOpen(true)} className={primary}>
+        Practise mistakes · {pool} shown
+      </button>
+    );
+  }
+
   return (
-    <section id="practice" className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-5">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2 className="font-display text-[20px] font-bold">Practice these mistakes</h2>
-        <span className="text-sm text-muted">
+    <div role="dialog" aria-modal="true" aria-labelledby="practice-title" className="fixed inset-0 z-20 flex items-center justify-center bg-black/60 p-6" onClick={() => !busy && setOpen(false)}>
+      <section className="flex w-full max-w-[560px] flex-col gap-5 rounded-xl bg-surface p-6" onClick={(e) => e.stopPropagation()}>
+      <div>
+        <h2 id="practice-title" className="font-display text-[22px] font-bold">Practise these mistakes</h2>
+        <p className="mt-1 text-sm text-muted">
           A short test built from the {pool} mistake{pool === 1 ? "" : "s"} shown, in a shuffled order. It does not change your paper scores.
-        </span>
+        </p>
       </div>
 
-      <div className="flex flex-wrap items-end gap-x-6 gap-y-4">
+      <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-2">
           <label htmlFor="practice-count" className="text-sm font-semibold">
             Questions
@@ -122,17 +145,18 @@ export function PracticePanel({ pool, paper, topic, includeRevised }: Props) {
           <input type="checkbox" checked={confidence} onChange={(e) => setConfidence(e.target.checked)} className="h-4 w-4" />
           Ask my confidence
         </label>
+      </div>
 
-        <button
-          type="button"
-          onClick={start}
-          disabled={!valid || busy}
-          className="flex min-h-11 items-center justify-center rounded-lg bg-primary px-5 text-[15px] font-bold text-white hover:bg-primary-deep disabled:cursor-not-allowed disabled:opacity-50"
-        >
+      {error ? <div className="text-sm font-semibold text-wrong">{error}</div> : null}
+      <div className="flex flex-wrap justify-end gap-2.5">
+        <button type="button" onClick={() => setOpen(false)} disabled={busy} className={ghost}>
+          Cancel
+        </button>
+        <button type="button" onClick={start} disabled={!valid || busy} className={primary}>
           {busy ? "Starting…" : `Start practice · ${n} question${n === 1 ? "" : "s"}`}
         </button>
       </div>
-      {error ? <div className="text-sm font-semibold text-wrong">{error}</div> : null}
-    </section>
+      </section>
+    </div>
   );
 }
