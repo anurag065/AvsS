@@ -17,8 +17,9 @@ magic-link auth, private storage); Anthropic API (`claude-sonnet-5-6`) from serv
 3. Scoring and analytics are plain code.
 4. English only. From a bilingual PDF take only the English text.
 5. Responses, notes and question-level results are private to their owner. The one cross-user view
-   is the Compare tab in Analytics: both users' per-paper scores and attempt counts, nothing finer,
-   loaded on the server with the service role in `src/lib/db/compare.ts`.
+   is the Compare tab in Analytics: both users' whole-paper figures (score, right/wrong/skipped counts,
+   time used, attempt count, felt difficulty), nothing finer, loaded on the server with the service
+   role in `src/lib/db/compare.ts`.
 6. Only allow-listed emails (`ALLOWED_EMAILS`) can sign in.
 7. `correct_option` and `explanation` never reach the client while an attempt is in progress. The
    client reads `questions_safe`; full `questions` rows are read on the server with the service role.

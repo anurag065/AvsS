@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { OutcomeBar, PercentBar, ScoreLine } from "@/components/charts";
+import { DuelBar, OutcomeBar, PairedBars, PercentBar, ScoreLine } from "@/components/charts";
 import { Tabs } from "@/components/Tabs";
 import { allowedUsers } from "@/lib/auth/allowlist";
 import { requireUser } from "@/lib/auth/session";
@@ -208,37 +208,58 @@ function YourNumbers({ a }: { a: AnalyticsData }) {
   );
 }
 
-function Ranking({ title, note, rows, value, sub }: { title: string; note: string; rows: UserTally[]; value: (t: UserTally) => string; sub: (t: UserTally) => string }) {
+// ---- compare -------------------------------------------------------------------------------------
+
+const RANK = [
+  { badge: "bg-rank1 text-white", text: "text-rank1", soft: "bg-rank1-soft", border: "border-rank1" },
+  { badge: "bg-rank2 text-white", text: "text-rank2", soft: "bg-rank2-soft", border: "border-rank2" },
+] as const;
+const NEUTRAL = { badge: "bg-field text-muted", text: "text-ink", soft: "bg-surface", border: "border-line" } as const;
+
+const fmtPct = (v: number | null) => (v === null ? "–" : `${Math.round(v)}%`);
+const fmtMin = (s: number | null) => (s === null ? "–" : `${Math.round(s / 60)} min`);
+
+function Ranking({ title, note, rows, value, sub, tie }: { title: string; note: string; rows: UserTally[]; value: (t: UserTally) => string; sub: (t: UserTally) => string; tie: boolean }) {
   return (
-    <section className="flex min-w-0 flex-[1_1_320px] flex-col gap-3 rounded-xl border border-line bg-surface p-5">
+    <section className="flex min-w-0 flex-[1_1_300px] flex-col gap-3 rounded-xl border border-line bg-surface p-5">
       <div>
-        <h2 className="font-display text-[20px] font-bold">{title}</h2>
-        <p className="mt-1 text-sm text-muted">{note}</p>
+        <h3 className="font-display text-[18px] font-bold">{title}</h3>
+        <p className="mt-0.5 text-sm text-muted">{note}</p>
       </div>
-      <ol className="flex flex-col divide-y divide-line-soft">
-        {rows.map((t, i) => (
-          <li key={t.user.id} className="flex items-center gap-4 py-3">
-            <span
-              className={`flex h-9 w-9 flex-none items-center justify-center rounded-full font-display text-base font-bold ${
-                i === 0 ? "bg-ink text-ground" : "bg-field text-muted"
-              }`}
-            >
-              {i + 1}
-            </span>
-            <div className="min-w-0 flex-grow">
-              <div className="font-semibold">
-                {t.user.name}
-                {t.user.isMe ? <span className="ml-1.5 text-xs font-semibold text-muted">you</span> : null}
+      <ol className="flex flex-col gap-2">
+        {rows.map((t, i) => {
+          const c = tie ? NEUTRAL : (RANK[i] ?? NEUTRAL);
+          return (
+            <li key={t.user.id} className={`flex items-center gap-3 rounded-lg border px-3.5 py-3 ${c.soft} ${c.border}`}>
+              <span className={`flex h-8 w-8 flex-none items-center justify-center rounded-full font-display text-sm font-bold ${c.badge}`}>{tie ? "=" : i + 1}</span>
+              <div className="min-w-0 flex-grow">
+                <div className="font-semibold">
+                  {t.user.name}
+                  {t.user.isMe ? <span className="ml-1.5 text-xs font-semibold text-muted">you</span> : null}
+                </div>
+                <div className="text-xs text-muted">{sub(t)}</div>
               </div>
-              <div className="text-sm text-muted">{sub(t)}</div>
-            </div>
-            <div className="font-display text-[26px] font-bold leading-none">{value(t)}</div>
-          </li>
-        ))}
+              <div className={`font-display text-[26px] font-bold leading-none ${c.text}`}>{value(t)}</div>
+            </li>
+          );
+        })}
       </ol>
     </section>
   );
 }
+
+type Metric = {
+  key: string;
+  label: string;
+  note: string;
+  get: (t: UserTally) => number | null;
+  fmt: (v: number | null) => string;
+  higherIsBetter: boolean;
+  max: (a: number | null, b: number | null) => number;
+};
+
+const count = (v: number | null) => (v === null ? "–" : String(v));
+const maxOf = (a: number | null, b: number | null) => Math.max(a ?? 0, b ?? 0, 1);
 
 function Compare({ data, meName, otherName }: { data: CompareData | null; meName: string; otherName: string | null }) {
   if (!data) {
@@ -249,80 +270,229 @@ function Compare({ data, meName, otherName }: { data: CompareData | null; meName
     );
   }
   const [me, other] = data.users;
+  const [tMe, tOther] = data.tallies;
+  const overall = data.byAverage;
+  const overallTie = overall[0].averagePct === overall[1].averagePct;
+  const rankOf = (id: string) => (overallTie ? NEUTRAL : (RANK[overall.findIndex((t) => t.user.id === id)] ?? NEUTRAL));
+
+  const metrics: Metric[] = [
+    { key: "avg", label: "Average score", note: "of the maximum, latest attempt per paper", get: (t) => t.averagePct, fmt: fmtPct, higherIsBetter: true, max: () => 100 },
+    { key: "acc", label: "Accuracy", note: "right answers among those attempted", get: (t) => (t.accuracy === null ? null : t.accuracy * 100), fmt: fmtPct, higherIsBetter: true, max: () => 100 },
+    { key: "rate", label: "Questions attempted", note: "share of questions answered", get: (t) => (t.attemptRate === null ? null : t.attemptRate * 100), fmt: fmtPct, higherIsBetter: true, max: () => 100 },
+    { key: "correct", label: "Correct answers", note: "total across papers", get: (t) => t.totals.correct, fmt: count, higherIsBetter: true, max: maxOf },
+    { key: "wrong", label: "Wrong answers", note: "total across papers, fewer is better", get: (t) => t.totals.wrong, fmt: count, higherIsBetter: false, max: maxOf },
+    { key: "skipped", label: "Skipped", note: "total across papers, fewer is better", get: (t) => t.totals.skipped, fmt: count, higherIsBetter: false, max: maxOf },
+    { key: "time", label: "Time per paper", note: "average time used, less is faster", get: (t) => t.avgTimeSeconds, fmt: fmtMin, higherIsBetter: false, max: maxOf },
+    { key: "felt", label: "Felt difficulty", note: "average rating given, 1 to 10", get: (t) => t.avgDifficulty, fmt: (v) => (v === null ? "–" : `${v.toFixed(1)}/10`), higherIsBetter: false, max: () => 10 },
+  ];
+  const better = (m: Metric): boolean | null => {
+    const a = m.get(tMe);
+    const b = m.get(tOther);
+    if (a === null || b === null || a === b) return null;
+    return m.higherIsBetter ? a > b : a < b;
+  };
+
+  const chartRows = data.rows.slice().reverse();
   const scoreCell = (row: CompareData["rows"][number], userId: string) => {
     const s = row.scores[userId];
-    if (!s) return <span className="text-muted">–</span>;
-    const lead = row.leader === userId;
+    if (!s) return <span className="text-muted">not attempted</span>;
+    const c = row.leader === null ? NEUTRAL : row.leader === userId ? RANK[0] : RANK[1];
     return (
-      <span className={lead ? "font-bold text-primary" : "font-semibold"}>
-        {fmtMarks(s.score)} <span className="font-normal text-muted">/ {fmtMarks(s.max)}</span>
-        <span className="ml-2 text-muted">{Math.round(s.pct)}%</span>
-        {s.attempts > 1 ? <span className="ml-2 text-xs font-normal text-muted-2">{s.attempts} attempts</span> : null}
-      </span>
+      <div className="flex flex-col gap-0.5">
+        <div>
+          <span className={`font-display text-[20px] font-bold ${c.text}`}>{fmtMarks(s.score)}</span>
+          <span className="ml-1 text-xs text-muted">
+            / {fmtMarks(s.max)} · {Math.round(s.pct)}%
+          </span>
+        </div>
+        <div className="text-xs text-muted">
+          <span className="text-correct">{s.correct} right</span> · <span className="text-wrong">{s.wrong} wrong</span> · {s.skipped} skipped · {fmtMin(s.timeUsedSeconds)}
+          {s.difficulty !== null ? ` · felt ${s.difficulty}/10` : ""}
+          {s.attempts > 1 ? ` · ${s.attempts} attempts` : ""}
+        </div>
+      </div>
     );
   };
 
   return (
     <div className="flex flex-col gap-8">
       <p className="text-base text-muted">
-        {meName} and {other.name}, paper by paper. Scores are each person&apos;s latest full attempt. Answers, notes and question-level results stay
-        private.
+        {meName} and {other.name}, paper by paper, from each person&apos;s latest full attempt. <span className="font-semibold text-rank1">Red</span> leads,{" "}
+        <span className="font-semibold text-rank2">orange</span> follows. Answers, notes and question-level results stay private.
       </p>
 
-      <div className="flex flex-wrap gap-6">
+      <section aria-label="Overall standing" className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+        {data.tallies.map((t) => {
+          const c = rankOf(t.user.id);
+          const pos = overall.findIndex((x) => x.user.id === t.user.id);
+          return (
+            <div key={t.user.id} className={`flex flex-col gap-4 rounded-2xl border-2 p-6 ${c.soft} ${c.border}`}>
+              <div className="flex items-center gap-3">
+                <span className={`flex h-12 w-12 items-center justify-center rounded-full font-display text-xl font-bold ${c.badge}`}>{t.user.name.charAt(0).toUpperCase()}</span>
+                <div className="min-w-0">
+                  <div className="font-display text-[22px] font-bold leading-tight">
+                    {t.user.name}
+                    {t.user.isMe ? <span className="ml-2 text-sm font-semibold text-muted">you</span> : null}
+                  </div>
+                  <div className={`text-sm font-semibold ${c.text}`}>{overallTie ? "Level on average score" : pos === 0 ? "Ahead on average score" : "Behind on average score"}</div>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <div className="text-xs font-semibold text-muted">Average</div>
+                  <div className={`font-display text-[32px] font-bold leading-none ${c.text}`}>{fmtPct(t.averagePct)}</div>
+                </div>
+                <div>
+                  <div className="text-xs font-semibold text-muted">Papers</div>
+                  <div className="font-display text-[32px] font-bold leading-none">{t.testsAttempted}</div>
+                </div>
+                <div>
+                  <div className="text-xs font-semibold text-muted">Wins</div>
+                  <div className="font-display text-[32px] font-bold leading-none">{t.wins}</div>
+                </div>
+              </div>
+              <div className="text-sm text-muted">
+                Accuracy {fmtPct(t.accuracy === null ? null : t.accuracy * 100)} · best {t.best ? `${t.best.code} at ${Math.round(t.best.pct)}%` : "–"} · {t.attempts} attempt
+                {t.attempts === 1 ? "" : "s"} in all
+              </div>
+            </div>
+          );
+        })}
+      </section>
+
+      <div className="flex flex-wrap gap-4">
         <Ranking
           title="Tests attempted"
           note="Papers with at least one finished full attempt."
           rows={data.byTests}
           value={(t) => String(t.testsAttempted)}
           sub={(t) => `${t.attempts} full attempt${t.attempts === 1 ? "" : "s"} in total`}
+          tie={data.byTests[0].testsAttempted === data.byTests[1].testsAttempted}
         />
         <Ranking
           title="Head to head"
           note={`Papers won, over the ${data.bothAttempted} paper${data.bothAttempted === 1 ? "" : "s"} you both attempted.`}
           rows={data.byWins}
           value={(t) => String(t.wins)}
-          sub={(t) => `${t.ties ? `${t.ties} tied · ` : ""}average ${t.averagePct === null ? "–" : `${Math.round(t.averagePct)}%`}`}
+          sub={(t) => `${t.losses} lost${t.ties ? ` · ${t.ties} tied` : ""}`}
+          tie={data.byWins[0].wins === data.byWins[1].wins}
+        />
+        <Ranking
+          title="Average score"
+          note="Mean of score over maximum, latest attempt per paper."
+          rows={data.byAverage}
+          value={(t) => fmtPct(t.averagePct)}
+          sub={(t) => `accuracy ${fmtPct(t.accuracy === null ? null : t.accuracy * 100)}`}
+          tie={overallTie}
         />
       </div>
 
+      <section className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-5">
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          <h3 className="font-display text-[18px] font-bold">Score per paper</h3>
+          <span className="text-sm text-muted">
+            Left bar {me.name}, right bar {other.name}; a flat mark means not attempted.
+          </span>
+        </div>
+        {chartRows.length ? (
+          <PairedBars
+            names={[me.name, other.name]}
+            points={chartRows.map((r) => {
+              const a = r.scores[me.id];
+              const b = r.scores[other.id];
+              const part = (name: string, s: typeof a) => (s ? `${name} ${fmtMarks(s.score)} of ${fmtMarks(s.max)}` : `${name} not attempted`);
+              return {
+                label: r.code,
+                title: `${r.code}: ${part(me.name, a)} · ${part(other.name, b)}`,
+                a: a ? a.pct : null,
+                b: b ? b.pct : null,
+                aLeads: r.leader === null ? null : r.leader === me.id,
+              };
+            })}
+          />
+        ) : (
+          <p className="text-sm text-muted">Neither of you has finished a paper yet.</p>
+        )}
+      </section>
+
       <section className="flex flex-col gap-3">
-        <h2 className="font-display text-[20px] font-bold">Per test</h2>
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          <h3 className="font-display text-[18px] font-bold">Metric by metric</h3>
+          <span className="text-sm text-muted">
+            Top bar {me.name}, bottom bar {other.name}. Red marks the better side of each metric.
+          </span>
+        </div>
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+          {metrics.map((m) => {
+            const a = m.get(tMe);
+            const b = m.get(tOther);
+            const aBetter = better(m);
+            const ca = aBetter === null ? NEUTRAL : aBetter ? RANK[0] : RANK[1];
+            const cb = aBetter === null ? NEUTRAL : aBetter ? RANK[1] : RANK[0];
+            return (
+              <div key={m.key} className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-4">
+                <div>
+                  <div className="font-semibold">{m.label}</div>
+                  <div className="text-xs text-muted">{m.note}</div>
+                </div>
+                <div className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 text-sm">
+                  <span className="font-semibold">{me.name}</span>
+                  <span className={`font-display text-[18px] font-bold ${ca.text}`}>{m.fmt(a)}</span>
+                  <span className="col-span-2">
+                    <DuelBar a={a} b={b} max={m.max(a, b)} aBetter={aBetter} label={`${m.label}: ${me.name} ${m.fmt(a)}, ${other.name} ${m.fmt(b)}`} />
+                  </span>
+                  <span className="font-semibold">{other.name}</span>
+                  <span className={`font-display text-[18px] font-bold ${cb.text}`}>{m.fmt(b)}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h3 className="font-display text-[18px] font-bold">Paper by paper</h3>
         {data.rows.length === 0 ? (
           <div className="rounded-xl border border-line bg-surface p-6 text-sm text-muted">Neither of you has finished a paper yet.</div>
         ) : (
           <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-            <table className="w-full min-w-[640px] border-separate border-spacing-0 text-sm">
+            <table className="w-full min-w-[720px] border-separate border-spacing-0 text-sm">
               <thead>
                 <tr>
                   <th scope="col" className={th}>Paper</th>
                   <th scope="col" className={th}>{me.name} (you)</th>
                   <th scope="col" className={th}>{other.name}</th>
-                  <th scope="col" className={th}>Ahead</th>
+                  <th scope="col" className={th}>Verdict</th>
                 </tr>
               </thead>
               <tbody>
-                {data.rows.map((r) => (
-                  <tr key={r.testId}>
-                    <td className={td}>
-                      <Link href={`/tests/${r.testId}/attempts`} className="font-semibold">
-                        {r.code}
-                      </Link>
-                      {r.title ? <span className="ml-2 text-muted">{r.title}</span> : null}
-                    </td>
-                    <td className={td}>{scoreCell(r, me.id)}</td>
-                    <td className={td}>{scoreCell(r, other.id)}</td>
-                    <td className={`${td} font-semibold`}>
-                      {r.leader ? (
-                        data.users.find((u) => u.id === r.leader)?.name
-                      ) : r.scores[me.id] && r.scores[other.id] ? (
-                        <span className="text-muted">Tied</span>
-                      ) : (
-                        <span className="text-muted">Only one attempted</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {data.rows.map((r) => {
+                  const leaderName = r.leader ? data.users.find((u) => u.id === r.leader)?.name : null;
+                  return (
+                    <tr key={r.testId}>
+                      <td className={`${td} align-top`}>
+                        <Link href={`/tests/${r.testId}/attempts`} className="font-display text-base font-bold">
+                          {r.code}
+                        </Link>
+                        {r.title ? <div className="text-xs text-muted">{r.title}</div> : null}
+                        <div className="text-xs text-muted">{r.totalQuestions} questions</div>
+                      </td>
+                      <td className={`${td} align-top`}>{scoreCell(r, me.id)}</td>
+                      <td className={`${td} align-top`}>{scoreCell(r, other.id)}</td>
+                      <td className={`${td} align-top`}>
+                        {leaderName ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-md bg-rank1-soft px-2 py-1 text-xs font-bold text-rank1">
+                            {leaderName} by {fmtMarks(r.margin ?? 0)}
+                          </span>
+                        ) : r.scores[me.id] && r.scores[other.id] ? (
+                          <span className="rounded-md bg-field px-2 py-1 text-xs font-semibold text-muted">Tied</span>
+                        ) : (
+                          <span className="rounded-md bg-field px-2 py-1 text-xs font-semibold text-muted">Only one attempted</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

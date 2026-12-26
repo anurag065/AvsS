@@ -19,6 +19,11 @@
   --color-correct-soft: #f0fdf4;
   --color-wrong: #b42318;
   --color-wrong-soft: #fef3f2;
+  /* Compare tab: whoever leads is red, the other orange (pair validated for colour vision). */
+  --color-rank1: #b42318;
+  --color-rank1-soft: #fef3f2;
+  --color-rank2: #d97706;
+  --color-rank2-soft: #fff7ed;
 
   --font-sans: var(--font-inter), Inter, system-ui, sans-serif;
   --font-display: var(--font-space), "Space Grotesk", var(--font-inter), sans-serif;
@@ -50,6 +55,10 @@ html[data-theme="dark"] {
   --color-correct-soft: #12271b;
   --color-wrong: #f87171;
   --color-wrong-soft: #2d1a1a;
+  --color-rank1: #ef5a5a;
+  --color-rank1-soft: #2d1a1a;
+  --color-rank2: #e39a2b;
+  --color-rank2-soft: #2b2010;
 }
 
 body {

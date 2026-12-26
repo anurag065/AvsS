@@ -87,3 +87,76 @@ export function PercentBar({ pct, label }: { pct: number; label: string }) {
     </svg>
   );
 }
+
+// ---- compare charts ------------------------------------------------------------------------------
+
+export type PairPoint = { label: string; title: string; a: number | null; b: number | null; aLeads: boolean | null };
+
+// Two bars per paper, side by side: series A and B as percentages of the paper's maximum. The bar
+// that leads is drawn in the rank-1 colour and the other in rank-2; the names are printed as a
+// legend and inside the tooltip, so colour alone never carries identity.
+export function PairedBars({ points, names, width = 640, height = 220 }: { points: PairPoint[]; names: [string, string]; width?: number; height?: number }) {
+  const pad = { l: 36, r: 12, t: 16, b: 34 };
+  const n = Math.max(1, points.length);
+  const innerW = width - pad.l - pad.r;
+  const group = innerW / n;
+  const barW = Math.max(6, Math.min(28, group * 0.32));
+  const gap = 2;
+  const y = (v: number) => pad.t + (1 - Math.max(0, Math.min(100, v)) / 100) * (height - pad.t - pad.b);
+  const base = y(0);
+  const fill = (lead: boolean | null, isA: boolean) => (lead === null ? "var(--color-muted-2)" : lead === isA ? "var(--color-rank1)" : "var(--color-rank2)");
+  const bar = (x: number, v: number | null, lead: boolean | null, isA: boolean, title: string) => {
+    if (v === null) return <rect key={isA ? "a" : "b"} x={x} y={base - 3} width={barW} height={3} fill="var(--color-line)" rx={1.5} />;
+    const top = y(v);
+    return (
+      <g key={isA ? "a" : "b"}>
+        <rect x={x} y={top} width={barW} height={Math.max(2, base - top)} fill={fill(lead, isA)} rx={3} />
+        <text x={x + barW / 2} y={top - 5} textAnchor="middle" fontSize={11} fontWeight={600} fill="var(--color-ink)">
+          {Math.round(v)}%
+        </text>
+        <title>{title}</title>
+      </g>
+    );
+  };
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Score per paper for ${names[0]} and ${names[1]}`} className="h-auto w-full">
+      {[0, 25, 50, 75, 100].map((t) => (
+        <g key={t}>
+          <line x1={pad.l} x2={width - pad.r} y1={y(t)} y2={y(t)} stroke="var(--color-line-soft)" strokeWidth={1} />
+          <text x={pad.l - 8} y={y(t) + 4} textAnchor="end" fontSize={11} fill="var(--color-muted-2)">
+            {t}%
+          </text>
+        </g>
+      ))}
+      <line x1={pad.l} x2={width - pad.r} y1={base} y2={base} stroke="var(--color-line)" strokeWidth={1} />
+      {points.map((p, i) => {
+        const cx = pad.l + group * i + group / 2;
+        const xa = cx - barW - gap / 2;
+        const xb = cx + gap / 2;
+        return (
+          <g key={p.label}>
+            {bar(xa, p.a, p.aLeads, true, `${names[0]} · ${p.title}`)}
+            {bar(xb, p.b, p.aLeads, false, `${names[1]} · ${p.title}`)}
+            <text x={cx} y={height - 12} textAnchor="middle" fontSize={11} fill="var(--color-muted)">
+              {p.label}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+// Two horizontal bars for one metric, the better one in the rank-1 colour.
+export function DuelBar({ a, b, max, aBetter, label }: { a: number | null; b: number | null; max: number; aBetter: boolean | null; label: string }) {
+  const w = (v: number | null) => (v === null || max <= 0 ? 0 : Math.max(1.5, (Math.max(0, v) / max) * 100));
+  const fill = (isA: boolean) => (aBetter === null ? "var(--color-muted-2)" : aBetter === isA ? "var(--color-rank1)" : "var(--color-rank2)");
+  return (
+    <svg viewBox="0 0 100 22" preserveAspectRatio="none" role="img" aria-label={label} className="h-6 w-full">
+      <rect x={0} y={1} width={100} height={8} fill="var(--color-field)" rx={2} />
+      <rect x={0} y={1} width={w(a)} height={8} fill={fill(true)} rx={2} />
+      <rect x={0} y={13} width={100} height={8} fill="var(--color-field)" rx={2} />
+      <rect x={0} y={13} width={w(b)} height={8} fill={fill(false)} rx={2} />
+    </svg>
+  );
+}
