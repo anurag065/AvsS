@@ -404,9 +404,9 @@ export function runNextBatch(supabase: SupabaseClient, testId: string): Promise<
 
 // Removes a paper that was never finished: its questions (by cascade), its PDFs and every crop.
 // Only papers still parsing or failed may be discarded; a finished paper is kept with its attempts.
-export async function discardTest(supabase: SupabaseClient, testId: string): Promise<{ code: string; objects: number }> {
+export async function discardTest(supabase: SupabaseClient, testId: string, opts: { force?: boolean } = {}): Promise<{ code: string; objects: number }> {
   const test = await loadTest(supabase, testId);
-  if (test.status !== "parsing" && test.status !== "failed") throw new Error("Only an unfinished paper can be discarded");
+  if (!opts.force && test.status !== "parsing" && test.status !== "failed") throw new Error("Only an unfinished paper can be discarded");
   const base = imageBase(test);
   const objects = base ? await removePrefix(supabase, base) : 0;
   const { error } = await supabase.from("tests").delete().eq("id", testId);
